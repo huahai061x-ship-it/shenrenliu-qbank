@@ -132,6 +132,7 @@ jobs:
           node tests/button-feedback-browser.cjs
           node tests/exam-history-browser.cjs
           node tests/session-controls-browser.cjs
+          node tests/large-practice-browser.cjs
           node tests/public-forming-modules.cjs
       - name: Save responsive screenshots
         if: always()

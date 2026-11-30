@@ -40,14 +40,14 @@ async function run(browser,width,bank){
    await entry.waitFor();await frame();const actual=await position(entry);
    if(Math.abs(actual-expected)>3){
     const details=await entry.evaluate(b=>({scroll:scrollY,limit:document.documentElement.scrollHeight-innerHeight,
-      action:b.getAttribute('onclick'),remembered:homePosition,fonts:document.fonts.status}));
+      action:b.getAttribute('onclick'),fonts:document.fonts.status}));
     assert.fail(label+' at '+width+'px: before='+expected+', after='+actual+' '+JSON.stringify(details));
    }
   }
   await sequence.evaluate(b=>b.scrollIntoView({block:'center',behavior:'instant'}));await frame();
-  const from=await position(sequence);
-  await sequence.click();await button('返回').click();await expectReturn(sequence,from,'返回按钮应恢复顺序背题入口');
-  const beforeBack=await position(sequence);await sequence.click();await back();await expectReturn(sequence,beforeBack,'浏览器返回应恢复顺序背题入口');
+  const from=await enterAndMeasure(sequence);
+  await button('返回').click();await expectReturn(sequence,from,'返回按钮应恢复顺序背题入口');
+  const beforeBack=await enterAndMeasure(sequence);await back();await expectReturn(sequence,beforeBack,'浏览器返回应恢复顺序背题入口');
   for(const entry of [sequence,random]){
    await entry.evaluate(b=>b.scrollIntoView({block:'center',behavior:'instant'}));await frame();
    const before=await enterAndMeasure(entry);
@@ -82,9 +82,21 @@ async function run(browser,width,bank){
   assert(await main.getByText('复习热处理',{exact:true}).isVisible());assert(await main.getByRole('heading',{name:/第一轮模拟/}).isVisible());
   page.once('dialog',d=>d.accept());await button('删除').click();await page.reload();await page.waitForFunction(()=>!!window.BANK_RUNTIME?.app);
   assert.deepEqual(await page.evaluate(()=>{const s=BANK_RUNTIME.app.getStore();return [s.history.length,s.aggregateStats.totalExams]}),[0,1]);
-  const debt=await page.evaluate(()=>{const q=QUESTION_BANK.find(q=>q.type==='single'),rows=[];
-   for(const answer of [false,false,true,true]){startStudy('sequence',[q]);setAnswer(answer?q.answers[0]:q.options.find(o=>!q.answers.includes(o)));checkStudy();rows.push(BANK_RUNTIME.app.getStore().wrong[q.id].count);closeEasterEgg()}
-   return rows;});assert.deepEqual(debt,[1,2,1,0]);
+  const debt=await page.evaluate(()=>{
+   const store=BANK_RUNTIME.app.getStore(),q=QUESTION_BANK.find(q=>q.type==='single'&&!store.wrong[q.id]?.count);
+   store.settings.collectionBanks={...store.settings.collectionBanks,wrong:BANK_RUNTIME.scopeBankIds()};
+   const rows=[];
+   for(const [fromBook,correct] of [[false,false],[false,false],[true,false],[true,false],[true,true],[true,true],[true,true]]){
+    navHome(true);
+    if(fromBook){
+     renderWrongBook();startWrongCategory('all');
+     jumpQ(BANK_RUNTIME.app.getSession().items.findIndex(item=>item.q.id===q.id));
+    }else startStudy('sequence',[q]);
+    setAnswer(correct?q.answers[0]:q.options.find(o=>!q.answers.includes(o)));
+    checkStudy();checkStudy();rows.push(store.wrong[q.id].count);closeEasterEgg();
+   }
+   return rows;
+  });assert.deepEqual(debt,[1,1,2,3,2,1,0]);
   assert.deepEqual(errors,[]);
   console.log('PASS',width,bank,'分层返回、轮换、17题、组卷、答题卡、编辑和删除持久化、错题抵消');
  }finally{await ctx.close()}

@@ -20,7 +20,22 @@ const root=path.resolve('dist'),origin='https://history.test';
     navHome(true);
     if(mode==='real')renderRealExamSetup();else if(mode==='special')renderSpecialSetup('exam','multiple');else renderCollectionExamSetup(mode==='favorites'?'fav':'wrong');
    },mode);
+   const heading=await page.locator('#main h2').first().textContent();
+   if(mode==='real')await page.locator('#realExamRule').selectOption('strict');
    await history().click();assert(await page.getByRole('heading',{name:'考试历史'}).isVisible());
+   await page.getByRole('button',{name:'返回上一页',exact:true}).click();
+   assert.equal(await page.locator('#main h2').first().textContent(),heading);
+   if(mode==='real')assert.equal(await page.locator('#realExamRule').inputValue(),'strict');
+  }
+  for(const [kind,heading] of [['fav','收藏夹'],['wrong','错题本']]){
+   await page.evaluate(kind=>{navHome(true);if(kind==='fav')renderFavoriteBook();else renderWrongBook()},kind);
+   await history().click();await page.getByRole('button',{name:'返回上一页',exact:true}).click();
+   assert(await page.getByRole('heading',{name:heading,exact:true}).isVisible());
+   await page.evaluate(kind=>renderCollectionExamSetup(kind),kind);await history().click();
+   await page.goBack();
+   assert(await page.getByRole('heading',{name:heading+'测试',exact:true}).isVisible());
+   await page.getByRole('button',{name:'返回',exact:true}).click();
+   assert(await page.getByRole('heading',{name:heading,exact:true}).isVisible());
   }
   const data=await page.evaluate(()=>{
    navHome(true);renderRealExamSetup();beginRealExam();const s=BANK_RUNTIME.app.getSession();

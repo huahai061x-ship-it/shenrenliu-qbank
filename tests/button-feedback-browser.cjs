@@ -5,6 +5,8 @@ const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const root = path.resolve('dist'), origin='https://interaction.test';
 
 async function checkGlassNavigation(page, cdp) {
+  const defaultTransparency = [{name:'prefers-reduced-transparency',value:'no-preference'}];
+  await cdp.send('Emulation.setEmulatedMedia',{features:defaultTransparency});
   const nav = page.locator('.quick-nav');
   const next = nav.locator('.primary');
   const counter = nav.locator('.index-btn');
@@ -44,7 +46,11 @@ async function checkGlassNavigation(page, cdp) {
   assert.match(await counter.innerText(),/\b11\s*\//);
   const explanation = page.locator('.structured-explanation').first();
   await explanation.waitFor();
-  await page.evaluate(() => window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+  // Let the final tap position the new question before simulating the reader's scroll.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+    window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
+    resolve();
+  })));
   const readingBox = await explanation.boundingBox();
   assert(readingBox.y + readingBox.height <= (await nav.boundingBox()).y);
   await screenshot('glass-reading-dark-390');
@@ -63,7 +69,7 @@ async function checkGlassNavigation(page, cdp) {
   await sheet.locator('.answer-panel-close').tap();
   await page.evaluate(() => openSettings());
   assert.equal(await blur(header),'none');
-  await cdp.send('Emulation.setEmulatedMedia',{features:[]});
+  await cdp.send('Emulation.setEmulatedMedia',{features:defaultTransparency});
   assert.match(await blur(header),/blur/);
   await screenshot('glass-settings-dark-390');
 }

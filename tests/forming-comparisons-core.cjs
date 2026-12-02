@@ -47,3 +47,45 @@ for(const [bank,questions] of banks){
 }
 assert.equal(lookup('hos_2026',12).length,0);
 console.log('PASS',directed/2,'reviewed reciprocal forming-bank comparisons and all identical-choice/different-key pairs');
+
+// Count each direction, since the panel belongs to its source question. Source ids are local to each bank.
+function auditRelations(bank,questions,analysisFor){
+  const counts={questions:questions.size,ordinary:0,confusable:0,overlap:0,union:0,overlappingSources:0,reasonTexts:0,sharedReasonSources:0};
+  const duplicatedPairs=new Set();
+  for(const q of questions.values()){
+    const ordinary=analysisFor(q)?.connections||[];
+    const ordinaryIds=new Set(),comparisonIds=new Set();
+    for(const target of ordinary){
+      assert(questions.has(target.questionId),bank+' dangling ordinary target '+target.questionId);
+      assert.notEqual(q.id,target.questionId);
+      assert(target.reason.trim());
+      ordinaryIds.add(bank+'/'+target.questionId);
+    }
+    for(const row of lookup(bank,q.id))comparisonIds.add(row.bankId+'/'+row.questionId);
+    const overlap=[...ordinaryIds].filter(id=>comparisonIds.has(id));
+    for(const target of overlap)duplicatedPairs.add([bank+'/'+q.id,target].sort().join(' ↔ '));
+    const uniqueReasons=new Set(ordinary.map(link=>link.reason)).size;
+    counts.reasonTexts+=uniqueReasons;
+    counts.sharedReasonSources+=Number(ordinary.length>uniqueReasons);
+    counts.ordinary+=ordinaryIds.size;
+    counts.confusable+=comparisonIds.size;
+    counts.overlap+=overlap.length;
+    counts.overlappingSources+=Number(overlap.length>0);
+    counts.union+=new Set([...ordinaryIds,...comparisonIds]).size;
+  }
+  assert.equal(counts.ordinary+counts.confusable-counts.overlap,counts.union);
+  return {counts,duplicatedPairs};
+}
+load('hos-analysis.js');
+const hos=JSON.parse(fs.readFileSync('questions.json'));
+const culture=JSON.parse(fs.readFileSync('banks/sinotruk-culture-official.json')).questions;
+const audited=[
+  ...[...banks].map(([bank,questions])=>auditRelations(bank,questions,q=>q.analysis)),
+  ...[['hos_2026',hos,q=>context.window.HOS_ANALYSIS[q.id]],['sinotruk_culture_2025_official',culture,q=>q.analysis]].map(
+    ([bank,rows,analysisFor])=>auditRelations(bank,new Map(rows.map(q=>[q.id,q])),analysisFor))
+];
+const totals=Object.fromEntries(Object.keys(audited[0].counts).map(key=>[key,audited.reduce((n,x)=>n+x.counts[key],0)]));
+const duplicatePairs=new Set(audited.flatMap(x=>[...x.duplicatedPairs]));
+assert(duplicatePairs.has('forming_forging_2026/163 ↔ forming_forging_2026/164'));
+assert(totals.overlap>0);
+console.log('PASS 全部已发布题库关系核对',totals,'重复的无向题对',duplicatePairs.size);

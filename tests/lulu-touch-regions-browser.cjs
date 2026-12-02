@@ -1,0 +1,338 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const { home, root } = require('./lulu-interactions-browser.cjs');
+
+const scene = '#luluHomeButton .lulu-scene';
+const regions = [
+  ['nose', 248, 333], ['leaf', 303, 42], ['cap', 252, 115],
+  ['left-ear', 71, 139], ['right-ear', 431, 140], ['forehead', 240, 212],
+  ['left-eye',160,240], ['right-eye',333,240], ['mouth',248,397], ['chin',246,427],
+  ['body', 250, 475], ['water', 79, 492]
+];
+
+async function pointer(page, mobile) {
+  const rect = await page.locator(scene).boundingBox();
+  const point = (x, y) => ({ x: rect.x + x * rect.width / 512, y: rect.y + y * rect.height / 512 });
+  const cdp = mobile && await page.context().newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  return {
+    async down(x, y) {
+      const p = point(x, y);
+      if (mobile) return touch('touchStart', [p]);
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+    },
+    async move(x, y) {
+      const p = point(x, y);
+      if (mobile) return touch('touchMove', [p]);
+      await page.mouse.move(p.x, p.y);
+    },
+    async up() {
+      if (mobile) return touch('touchEnd', []);
+      await page.mouse.up();
+    },
+    async cancel() {
+      if (mobile) return touch('touchCancel', []);
+      // The real mouse release outside a captured portrait also ends its gesture.
+      await page.mouse.move(rect.x - 12, rect.y - 12);
+      await page.mouse.up();
+    }
+  };
+}
+
+// Capture rendered pixels at the original artwork's 512px coordinates. Browser
+// Canvas decodes the PNG, keeping the regression portable with playwright-core alone.
+async function frame(page, screen, id) {
+  await page.locator(scene).evaluate(node => {
+    const ambient = new Set(['lulu-look-around','lulu-inhale','lulu-leaf-sway','lulu-blink','lulu-murmur','lulu-ripple','lulu-greet']);
+    for (const animation of node.getAnimations({ subtree:true })) {
+      if (ambient.has(animation.animationName)) { animation.pause(); animation.currentTime = 0; }
+    }
+  });
+  const bytes = await page.locator(scene).screenshot();
+  if (process.env.LULU_TOUCH_SCREENSHOTS) {
+    const dir = path.join(process.env.LULU_TOUCH_SCREENSHOTS, String(screen));
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, id + '.png'), bytes);
+  }
+  await page.evaluate(async ({ base64, id }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + base64;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 512, 512);
+    window.luluTestFrames ??= new Map();
+    window.luluTestFrames.set(id, ctx.getImageData(0, 0, 512, 512).data);
+  }, { base64: bytes.toString('base64'), id });
+}
+
+async function difference(page, a, b, [x, y, w, h]) {
+  return page.evaluate(({ a, b, x, y, w, h }) => {
+    const im = window.luluTestFrames.get(a), other = window.luluTestFrames.get(b);
+    let sum = 0, count = 0;
+    for (let yy = y; yy < y + h; yy += 2) {
+      for (let xx = x; xx < x + w; xx += 2) {
+        const i = (512 * yy + xx) * 4;
+        for (let c = 0; c < 3; c++) sum += Math.abs(im[i+c] - other[i+c]);
+        count++;
+      }
+    }
+    return sum / (count * 3);
+  }, { a, b, x, y, w, h });
+}
+
+// Follow the site's original cheek texture through two screenshots via local
+// block matching. A colour overlay can change brightness, but cannot translate
+// the texture to the left, right, up and down inside an otherwise still face.
+async function displacement(page, from, to, cx, cy, axis) {
+  return page.evaluate(({ from, to, cx, cy, axis }) => {
+    function chroma(id) {
+      const rgba = window.luluTestFrames.get(id);
+      const out = new Float32Array(512 * 512 * 3);
+      for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+        const intensity = Math.max(1, rgba[i]+rgba[i+1]+rgba[i+2]);
+        for (let c = 0; c < 3; c++) out[j+c] = rgba[i+c] / intensity;
+      }
+      return out;
+    }
+    const a = chroma(from), b = chroma(to);
+    const indices = [];
+    for (let y = cy-17; y <= cy+17; y += 4) {
+      for (let x = cx-22; x <= cx+22; x += 4) indices.push(3*(y*512+x));
+    }
+    let best = Infinity, vector;
+    for (let dy = -32; dy <= 32; dy += 2) {
+      for (let dx = -32; dx <= 32; dx += 2) {
+        // In a nearly uniform cheek a diagonal colour gradient is ambiguous.
+        // Measure translation along the drag axis, allowing a small lateral shift.
+        if (axis === 'x' && Math.abs(dy)>6 || axis === 'y' && Math.abs(dx)>6 || axis === 'diagonal' && Math.abs(dx-dy)>8) continue;
+        const offset = 3*(dy*512+dx);
+        const mean = [0,0,0];
+        for (const i of indices) for (let c = 0; c < 3; c++) mean[c] += a[i+c] - b[i+offset+c];
+        for (let c = 0; c < 3; c++) mean[c] /= indices.length;
+        let err = 0;
+        for (const i of indices) {
+          for (let c = 0; c < 3; c++) err += Math.abs(a[i+c] - b[i+offset+c] - mean[c]);
+        }
+        if (err < best) { best = err; vector = { dx, dy }; }
+      }
+    }
+    return vector;
+  }, { from, to, cx, cy, axis });
+}
+
+async function checkCheek(page, input, screen, left) {
+  const part = left ? 'left-cheek' : 'right-cheek';
+  const x = left ? 113 : 392, y = 325, key = part + '-';
+  const active = page.locator(scene);
+  const face = left ? [63, 286, 106, 95] : [330, 286, 110, 95];
+  const other = left ? [330, 286, 110, 95] : [63, 286, 106, 95];
+  await frame(page, screen, key + 'before');
+  await input.down(x, y);
+  await page.waitForTimeout(170);
+  assert.equal(await active.getAttribute('data-touch-part'), part);
+  assert.equal(await active.getAttribute('data-touch-phase'), 'pressed');
+  await frame(page, screen, key + 'pressed');
+  const imprint = await difference(page, key+'before', key+'pressed', face);
+  assert(imprint > 0.2, screen + ' ' + part + ' 按住时原画没有可测的脸颊形变：' + imprint);
+  for (const [name, dx, dy] of [['left', -39, 0], ['right', 39, 0], ['up', 0, -34], ['down', 0, 34],
+    ['upper-left', -29, -25], ['lower-right', 29, 25], ['left-again', -39, 0]]) {
+    await input.move(x + dx, y + dy);
+    await page.waitForTimeout(200);
+    assert.equal(await active.getAttribute('data-touch-part'), part);
+    assert.equal(await active.getAttribute('data-touch-phase'), 'dragging');
+    await frame(page, screen, key+name);
+  }
+  // Track the upper half of each cheek, where the original yellow-to-ochre
+  // skin gradient remains identifiable even in the smallest mobile rendering.
+  const sampleX = left ? 120 : 380, sampleY = 318;
+  const horizontal = await displacement(page, key+'left', key+'right', sampleX, sampleY, 'x');
+  const vertical = await displacement(page, key+'up', key+'down', sampleX, sampleY, 'y');
+  const diagonal = await displacement(page, key+'upper-left', key+'lower-right', sampleX, sampleY, 'diagonal');
+  const sameDirection = await difference(page,key+'left',key+'left-again',face);
+  const oppositeDirection = await difference(page,key+'right',key+'left-again',face);
+  const details = screen + ' ' + part + ' ' + JSON.stringify({ horizontal, vertical, diagonal, sameDirection, oppositeDirection });
+  assert(horizontal.dx >= 4 && vertical.dy >= 4 && diagonal.dx >= 2 && diagonal.dy >= 2 &&
+    sameDirection < oppositeDirection * .40,
+    '脸颊原有纹理应随同一手势的左右、上下、斜向和反向拖动：' + details);
+  const action = await difference(page, key+'left', key+'right', face);
+  const still = await difference(page, key+'left', key+'right', other);
+  assert(action > 0.5 && still < Math.max(0.8, action * 0.32), '另一侧脸应保持稳定 ' + JSON.stringify({ screen, part, action, still }));
+  await input.move(248, 333);
+  assert.equal(await active.getAttribute('data-touch-part'), part, '手指经过鼻子不应切换原抓取部位');
+  await input.up();
+  assert.equal(await active.getAttribute('data-touch-phase'), 'released');
+  await frame(page, screen, key+'rebounding');
+  const recoil = await difference(page, key+'before', key+'rebounding', face);
+  assert(recoil > 0.1, '松手要先回弹，不能瞬间跳回原画 ' + screen + ' ' + part);
+  await page.locator(scene+'[data-touch-part]').waitFor({ state: 'detached' });
+  await page.waitForTimeout(180);
+  await frame(page, screen, key+'restored');
+  const remaining = await difference(page, key+'before', key+'restored', face);
+  assert(remaining < 0.6, '回弹后原画未复位 ' + screen + ' ' + part + ' ' + remaining);
+
+}
+
+// The sclera is pale and low in saturation. Measuring its visible area avoids
+// interpreting a one-pixel registration change at an iris edge as a second blink.
+async function eyeAperture(page, id, left) {
+  return page.evaluate(({ id,left }) => {
+    const data = window.luluTestFrames.get(id);
+    const start = left ? 120 : 301, end = left ? 193 : 372;
+    let count = 0, sumX = 0, sumY = 0;
+    for (let y = 211; y < 267; y++) for (let x = start; x < end; x++) {
+      const i = 4*(y*512+x), green = data[i+1], blue = data[i+2];
+      if (green > 135 && blue > 130 && blue > .76*green) { count++; sumX += x; sumY += y; }
+    }
+    return { area:count, x:sumX/count, y:sumY/count };
+  },{ id,left });
+}
+
+async function leafCenter(page, frame) {
+  return page.evaluate(id => {
+    const data = window.luluTestFrames.get(id);
+    let weight = 0, sum = 0;
+    for (let y = 0; y < 75; y++) {
+      for (let x = 175; x < 394; x++) {
+        const i = (512*y+x)*4;
+        const green = Math.max(0, data[i+1] - Math.max(data[i],data[i+2]) - 7);
+        sum += x*green;
+        weight += green;
+      }
+    }
+    return sum / weight;
+  }, frame);
+}
+
+async function checkParts(page, input, screen) {
+  const portrait = page.locator(scene);
+  const status = page.locator('#luluActionStatus');
+  const messages = new Set();
+  for (const [name, x, y] of regions) {
+    let fixedGaze;
+    const eyePart = name.endsWith('-eye'), oralPart = name === 'mouth' || name === 'chin';
+    if (eyePart || oralPart) {
+      // Isolate eyelid and mouth expressions from pointer gaze and head tilt.
+      fixedGaze = await page.addStyleTag({ content:
+        '#luluHomeButton{filter:none!important}' +
+        '#luluHomeButton .lulu-gaze{visibility:hidden!important}' +
+        '#luluHomeButton :is(.lulu-look,.lulu-head,.lulu-nod){transform:none!important;animation:none!important}'
+      });
+      await frame(page,screen,name+'-open');
+    }
+    await input.down(x, y);
+    assert.equal(await portrait.getAttribute('data-touch-part'), name, '触点命中部位 ' + name);
+    if (fixedGaze) {
+      await page.waitForTimeout(120);
+      await frame(page,screen,name+'-pressed');
+    }
+    if (eyePart) {
+      const left = name === 'left-eye';
+      const open = await eyeAperture(page,name+'-open',left), wink = await eyeAperture(page,name+'-pressed',left);
+      const other = await eyeAperture(page,name+'-open',!left), stable = await eyeAperture(page,name+'-pressed',!left);
+      assert(wink.area < .75*open.area && Math.abs(stable.area/other.area-1) < .1 &&
+        Math.hypot(stable.x-other.x,stable.y-other.y) < 3,
+        '按一只眼应只改变该眼的眼睑开度 ' + JSON.stringify({ name, open, wink, other, stable }));
+    }
+    if (oralPart) {
+      const mouth = await difference(page,name+'-open',name+'-pressed',[211,379,69,43]);
+      assert(mouth > 1.2, '触碰嘴/下巴应在真实嘴部产生表情 ' + JSON.stringify({ name, mouth }));
+    }
+    if (['leaf','nose','body'].includes(name)) {
+      await page.waitForTimeout(90);
+      await frame(page, screen, name+'-press');
+      for (const [id, dx] of [['left', -33], ['right', 33]]) {
+        await input.move(x+dx, y);
+        await page.waitForTimeout(100);
+        await frame(page, screen, name+'-'+id);
+      }
+      const box = { leaf: [220,0,140,70], nose: [174,280,142,129], body: [123,422,240,82] }[name];
+      const change = await difference(page, name+'-left', name+'-right', box);
+      assert(change > 0.25, '对同一部位反向拖动应该在该处产生不同画面 ' + screen + ' ' + name + ' ' + change);
+      if (name === 'leaf') {
+        const left = await leafCenter(page,'leaf-left'), right = await leafCenter(page,'leaf-right');
+        assert(right - left > 2, '叶片绿色轮廓应分别向不同拖动方向倾斜 ' + JSON.stringify({ screen, left, right }));
+      }
+    }
+    await input.up();
+    await page.locator(scene+'[data-touch-part]').waitFor({ state: 'detached' });
+    if (fixedGaze) await fixedGaze.evaluate(style => style.remove());
+    const line = (await status.textContent()).trim();
+    assert(line.length, name + ' 应有可读反馈');
+    messages.add(line);
+  }
+  assert(messages.size >= 6, '按不同部位应得到有区别的反馈');
+}
+
+async function regionChecks(browser, width, mobile, entry = '/') {
+  const page = await home(browser, { width, mobile, scale: 2, entry });
+  const screen = entry === '/' ? width : 'release-' + width;
+  try {
+    const portrait = page.locator(scene);
+    await portrait.scrollIntoViewIfNeeded();
+    const input = await pointer(page, mobile);
+    // Hold ambient breathing, blinking, head tilt and global button brightness
+    // constant between exposures. Cheek renderer and touch-part styles stay active.
+    const fixed = await page.addStyleTag({ content: [
+      '#luluHomeButton{filter:none!important}',
+      '#luluHomeButton :is(.lulu-head,.lulu-look,.lulu-nod){animation:none!important;transition:none!important;transform:none!important}',
+      '#luluHomeButton :is(.lulu-sprout>span,.lulu-eyes>span,.lulu-mouth>span,.lulu-torso){animation:none!important}'
+    ].join('\n') });
+    await checkCheek(page, input, screen, true);
+    await checkCheek(page, input, screen, false);
+    await fixed.evaluate(style => style.remove());
+    await checkParts(page, input, screen);
+    await input.down(120,334);
+    await input.move(143,355);
+    await input.cancel();
+    await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+    assert.equal(await page.locator('.home-content').count(), 1);
+    if (width === 390 || width === 1366) {
+      await page.emulateMedia({ reducedMotion:'reduce' });
+      await page.locator(scene+'[data-live]').waitFor({ state:'detached' });
+      const solid = await page.addStyleTag({ content:'#luluHomeButton{filter:none!important}' });
+      await frame(page,screen,'reduce-before');
+      await input.down(120,334);
+      await input.move(148,360);
+      await frame(page,screen,'reduce-drag');
+      assert((await difference(page,'reduce-before','reduce-drag',[62,282,105,103])) < .7,
+        '减少动态时拖脸应保持原画静止');
+      const hint = page.locator('#luluTouchHint');
+      assert(await hint.isVisible() && (await hint.innerText()).trim() === (await page.locator('#luluActionStatus').textContent()).trim(),
+        '减少动态时触碰仍应有可见文字与读屏反馈');
+      await input.up();
+      await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+      await solid.evaluate(style => style.remove());
+      await page.emulateMedia({ reducedMotion:'no-preference' });
+      await page.locator(scene+'[data-live]').waitFor({ state:'attached' });
+      await input.down(120,334);
+      await input.move(144,347);
+      await page.evaluate(() => {
+        Object.defineProperty(document,'hidden',{ configurable:true, value:true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      assert.equal(await portrait.getAttribute('data-touch-part'), null, '退到后台应收掉变形');
+      await input.up();
+    }
+  } finally { await page.close(); }
+}
+
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  try {
+    for (const width of [320,390,430,768,1366]) await regionChecks(browser, width, width < 600);
+    if (root !== path.resolve('.')) {
+      const release = JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8'));
+      await regionChecks(browser,1366,false,release.page);
+    }
+    console.log('PASS 五种屏宽及固定版本的双颊多方向拖动、回弹，局部触碰、减少动态及清理。');
+  } finally { await browser.close(); }
+}
+
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,7 +1,7 @@
 // The inline preview appears immediately; optional full artwork never blocks updates.
 (() => {
 'use strict';
-const LINES=Object.freeze(['点击我试试吧～','学习记录和掌握地图，藏在我这里！','我是水豚噜噜，你的摸鱼搭子。','今天也慢慢来，答对一题是一题。','橘子帽戴好了，开刷！','先喝口水，再和题目碰个面。','我的帽子不是零食，不许偷吃。','你负责进步，我负责可爱。','这道题不会？先别急，回头再见。','噜噜今日计划：晒太阳，陪你刷题。','偷偷告诉你：点我有个学习小屋。','我刚发了会儿呆，你呢？','别和昨天的自己吵架，今天接着学。','学习记录我看家，错题还得你拿下。','天气不重要，橘子帽一直在线。','点点噜噜，看看你的掌握地图。',
+const LINES=Object.freeze(['点击我试试吧～','学习记录和掌握地图，藏在我这里！','我是水豚噜噜，你的摸鱼搭子。','今天也慢慢来，答对一题是一题。','橘子帽戴好了，开刷！','先喝口水，再和题目碰个面。','我的帽子不是零食，不许偷吃。','你负责进步，我负责可爱。','这道题不会？先别急，回头再见。','噜噜今日计划：晒太阳，陪你刷题。','旁边那间学习小屋，我给你留了座。','我刚发了会儿呆，你呢？','别和昨天的自己吵架，今天接着学。','学习记录我看家，错题还得你拿下。','天气不重要，橘子帽一直在线。','掌握地图放在小屋里，我替你收好了。',
   '橘子没掉，是我看见“不包括”歪了下头。','我把水池边的位置晒暖了，坐这儿看题。',
   '四个选项又碰面了？先看看今天的题干叫谁。','题干多了个“主要”？噜噜把小爪子收回来了。',
   '你读完最后一项，我再把橘子翻个面。','背出个字母可难为我了。它搬到下一行，我还认得它吗？',
@@ -106,92 +106,259 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     </svg>`;
   }
 
+  // Alpha runs from the 512px Lulu portrait, sampled on a 128×128 grid (alpha ≥72).
+  // Code 2 marks the green pixels of the sprout. Precomputed to keep image decode and
+  // canvas readback off the input path, including offline file viewers.
+  const silhouette=atob('AAAAATs+AgE6QAIBOUACAjlAAkpQAgI6QAJHVQICOkACRVUCAjpAAkNVAgI6QAJCVAICO0ACQVMCAjtAAkFSAgE6UAIDMzkBOUwCTE4BAS9OAQEsUgEBKVQBASdXAQElWQEBI1oBASFcAQEgXgEBH18BAR1gAQEcYQEBG2MBARpkAQMRFQEZZQFobQEBD24BAQ5vAQENcAEBDXABAQxxAQEMcQEBDHEBAQxxAQEMcQEBDHEBAQ1wAQENcAEBDm8BAQ5vAQEObwEBDXABAQ1wAQEMcQEBDHEBAQtyAQELcgEBC3IBAQpzAQEKcwEBCnMBAQl0AQEJdAEBCXQBAQh0AQEIdQEBCHUBAQh1AQEIdQEBB3UBAQd2AQEHdgEBB3YBAQd2AQEHdgEBB3YBAQd2AQEHdgEBB3YBAQd2AQEHdgEBB3YBAQd2AQEHdgEBB3YBAQd2AQEHdgEBB3YBAQd2AQEHdQEBCHUBAQh1AQEIdQEBCHQBAQh1AQEIdQEBCHUBAQh0AQEJdAEBCnMBAQtyAQELcQEBDHEBAQ1wAQENbwEBDm8BAQ9uAQEPbQEBEGwBARFrAQESagEBE2kBARRoAQEWZwEBF2YBARhkAQEaYwEBHGEBAR1fAQEfXgEBHl4BAR1fAQEcYAEBG2EBARpjAQEZZAEBGGUBARdmAQEWZwEBFWcBARVoAQEUaQEBE2kBARNqAQESagE=');
+  const rowOffsets=new Uint16Array(128);
+  for(let row=0,index=0;row<128;row++){
+    rowOffsets[row]=index;
+    index+=1+3*silhouette.charCodeAt(index);
+  }
+  function portraitPixel(x,y){
+    if(x<0 || y<0 || x>=512 || y>=512)return null;
+    const row=rowOffsets[Math.floor(y/4)],count=silhouette.charCodeAt(row),col=Math.floor(x/4);
+    for(let run=0,index=row+1;run<count;run++,index+=3){
+      if(col<silhouette.charCodeAt(index))break;
+      if(col<silhouette.charCodeAt(index+1))return silhouette.charCodeAt(index+2)===2?'leaf':'solid';
+    }
+    return null;
+  }
+  const touchText={
+    'left-cheek':'噜噜的左脸颊鼓起来了','right-cheek':'噜噜的右脸颊鼓起来了',
+    nose:'噜噜皱了皱鼻子',leaf:'小绿叶弯了一下',cap:'橘子帽晃了晃',
+    'left-ear':'左耳朵动了动','right-ear':'右耳朵动了动',forehead:'噜噜低了低头',
+    'left-eye':'这边的眼睛眯起来了','right-eye':'那边的眼睛眯起来了',mouth:'噜噜抿了抿嘴',chin:'噜噜把下巴抬起来了',
+    body:'噜噜在水里晃了晃',water:'水面漾起一圈波纹'
+  };
+  function locatePart(point){
+    const {x,y,stageX,stageY}=point,pixel=portraitPixel(x,y);
+    // The front ripple crosses the lowest visible pixels. The rest lies beside the torso.
+    const water=stageY>465 && stageY<512 && Math.abs(stageX-252)<229;
+    if(water && (stageY>498 || !portraitPixel(stageX,stageY)))return 'water';
+    if(stageY>448 && portraitPixel(stageX,stageY))return 'body';
+    if(!pixel)return null;
+    if(pixel==='leaf')return 'leaf';
+    if(y<175 && ((x-73)/27)**2+((y-142)/34)**2<1)return 'left-ear';
+    if(y<175 && ((x-426)/27)**2+((y-142)/34)**2<1)return 'right-ear';
+    if(y<160+.0027*(x-247)**2 || x<45 || x>452)return 'cap';
+    const eyeSide=x<246?'left':'right';
+    if(Math.hypot((x-(eyeSide==='left'?157:337))/34,(y-239)/28)<1)return eyeSide+'-eye';
+    if(Math.hypot((x-247)/41,(y-398)/18)<1)return 'mouth';
+    if(y>414 && Math.abs(x-250)<100)return 'chin';
+    const cheek=window.LULU_CHEEKS?.hit(x,y);
+    if(cheek)return cheek+'-cheek';
+    return y>=260?'nose':'forehead';
+  }
+
+  // Spring coordinates are force along screen X/Y and pressure into the portrait. Contact
+  // stays pinned to the original part; velocity survives a reversal or release.
+  function touchMotion(scene){
+    let frame=0,lastTime=0,part=null,origin;
+    const position=[0,0,0],velocity=[0,0,0],target=[0,0,0];
+    function property(key,value,unit=''){scene.style.setProperty('--lulu-touch-'+key,value.toFixed(3)+unit)}
+    function paint(){
+      const [x,y,depth]=position,side=part==='left-ear'?-1:1;
+      const cheek=part?.endsWith('cheek'),ear=part?.endsWith('ear');
+      let tilt=0,nod=0,leaf=0,skinX=0,skinY=0,skinRoll=0,squeeze=1;
+      let bodyX=0,bodyY=0;
+      if(part==='leaf'){
+        // Torque about the stem depends on where the finger grips the leaf.
+        const leverX=(origin.x-246)/80,leverY=(origin.y-58)/55;
+        leaf=12*depth+28*(leverX*y-leverY*x)+8*x; tilt=1.6*x; nod=depth*.35;
+      }else if(part==='cap'){
+        tilt=(origin.x-250)/120*depth+4*x; nod=1.6*depth+1.3*y;
+        leaf=8*x+5*depth-5*y;skinX=1.7*x;skinY=.8*depth+1.2*y;squeeze=1-.038*depth;
+      }else if(ear){
+        tilt=side*2.7*depth+3*x;nod=.55*depth+.85*y;
+        skinX=-side*.6*depth+1.8*x;skinY=1.4*y+.65*depth;skinRoll=side*14*depth+12*x-side*9*y;
+        squeeze=1-.135*depth;
+      }else if(part==='nose'){
+        tilt=1.7*x;nod=-.8*depth+1.25*y;skinX=2.9*x;skinY=2.15*y-.8*depth;squeeze=1-.095*depth;
+      }else if(part?.endsWith('-eye')){
+        const inward=part==='left-eye'?x:-x;
+        const lid=Math.max(0,Math.min(8,Math.round(depth*6.5+2.8*y+1.65*inward)));
+        property('lid',-100*lid/9,'%');
+      }else if(part==='mouth' || part==='chin'){
+        const chin=part==='chin';
+        nod=(chin?-1.7:.3)*depth+1.1*y;tilt=1.6*x;
+        const pose=Math.max(0,Math.min(4,Math.round(depth*(chin?1.5:2.3)+1.8*y+.8*Math.abs(x))));
+        property('mouth-frame',-20*pose,'%');property('mouth-roll',x*(chin?3:6),'deg');
+        property('mouth-width',1+.075*Math.abs(x)-.035*depth);
+      }else if(part==='forehead'){
+        tilt=3*x;nod=2.1*depth+1.75*y;leaf=4*x-3*y;skinX=1.25*x;skinY=.7*depth+y;
+      }else if(part==='body'){
+        bodyX=3.1*x;bodyY=2.5*depth+2.4*y;tilt=3*x;nod=.5*depth+.85*y;
+      }else if(cheek){tilt=(part==='left-cheek'?1:-1)*.7*depth+.8*x;}
+      property('tilt',tilt,'deg');property('nod',nod,'%');property('leaf',leaf,'deg');
+      property('skin-x',skinX,'%');property('skin-y',skinY,'%');property('skin-roll',skinRoll,'deg');property('squeeze',squeeze);
+      property('body-x',bodyX,'%');property('body-y',bodyY,'%');
+      if(part==='water'||part==='body'){
+        property('ripple-x',x*14,'%');property('ripple-y',y*44,'%');property('ripple-tilt',x*9,'deg');
+        property('ripple-width',1+.28*depth+.18*Math.abs(x));property('ripple-height',1+.32*y+.24*depth);
+      }
+    }
+    function tick(time){
+      frame=0;
+      if(!part || !scene.hasAttribute('data-live'))return;
+      const elapsed=Math.min(.04,Math.max(.001,(time-lastTime)/1000));lastTime=time;
+      const steps=Math.ceil(elapsed/.008),dt=elapsed/steps;
+      const held=scene.dataset.touchPhase!=='released';
+      let unsettled=false;
+      for(let i=0;i<3;i++){
+        for(let step=0;step<steps;step++){
+          velocity[i]+=((target[i]-position[i])*(held?540:330)-velocity[i]*(held?36:18))*dt;
+          position[i]+=velocity[i]*dt;
+        }
+        unsettled ||= Math.abs(velocity[i])>.018 || Math.abs(target[i]-position[i])>.001;
+      }
+      paint();
+      if(unsettled)frame=requestAnimationFrame(tick);
+    }
+    function wake(){if(!frame){lastTime=performance.now();frame=requestAnimationFrame(tick)}}
+    function clear(){
+      cancelAnimationFrame(frame);frame=0;part=null;
+      position.fill(0);velocity.fill(0);target.fill(0);
+      for(const name of ['tilt','nod','leaf','skin-x','skin-y','skin-roll','squeeze','body-x','body-y','ripple-x','ripple-y','ripple-tilt','ripple-width','ripple-height','lid','mouth-frame','mouth-roll','mouth-width'])scene.style.removeProperty('--lulu-touch-'+name);
+    }
+    function press(next,point){
+      clear();part=next;origin=point;position[2]=.47;target[2]=1;
+      const localX=point.x/512*100,localY=point.y/512*100;
+      scene.style.setProperty('--lulu-contact-x',localX+'%');scene.style.setProperty('--lulu-contact-y',localY+'%');
+      scene.style.setProperty('--lulu-water-x',Math.max(8,Math.min(92,point.stageX/512*100))+'%');
+      scene.style.setProperty('--lulu-water-y',Math.max(89,Math.min(98,point.stageY/512*100))+'%');
+      paint();wake();
+    }
+    function move(dx,dy,pressure){
+      if(!part)return;
+      const distance=Math.hypot(dx,dy),scale=distance?Math.tanh(distance/49)/distance:0;
+      target[0]=dx*scale;target[1]=dy*scale;
+      target[2]=.87+.32*Math.max(0,Math.min(1,pressure||.5));wake();
+    }
+    function release(){if(part){target.fill(0);wake()}}
+    return {press,move,release,clear};
+  }
   function bindPortrait(button){
-    const scene=stage,gaze=scene.querySelector('.lulu-gaze'),listeners=[];
-    let contact,frame=0,returnTimer,point,swallowTap=false;
+    const scene=stage,gaze=scene.querySelector('.lulu-gaze');
+    const hint=document.querySelector('#luluTouchHint'),hintText=hint?.textContent;
+    const status=document.querySelector('#luluActionStatus'),motion=touchMotion(scene),listeners=[];
+    let contact,frame=0,returnTimer,reboundTimer,hintTimer,point,cheeks;
     function on(type,handler,options){
       button.addEventListener(type,handler,options);
       listeners.push(()=>button.removeEventListener(type,handler,options));
     }
+    function measure(){
+      const box=scene.getBoundingClientRect(),matrix=gaze.getScreenCTM?.();
+      const inverse=scene.hasAttribute('data-layered') && matrix ? matrix.inverse():null;
+      return {box,inverse};
+    }
+    function coordinates(client,geometry){
+      const {box,inverse}=geometry;
+      if(!box.width || !box.height)return null;
+      const stageX=(client.x-box.left)*512/box.width,stageY=(client.y-box.top)*512/box.height;
+      const x=inverse?inverse.a*client.x+inverse.c*client.y+inverse.e:stageX;
+      const y=inverse?inverse.b*client.x+inverse.d*client.y+inverse.f:stageY;
+      return {x,y,stageX,stageY};
+    }
+    function setHover(part){
+      if(part){if(scene.dataset.hoverPart!==part)scene.dataset.hoverPart=part;}
+      else if(scene.hasAttribute('data-hover-part'))delete scene.dataset.hoverPart;
+    }
     function resetGaze(immediate=false){
-      cancelAnimationFrame(frame);frame=0;point=null;
+      cancelAnimationFrame(frame);frame=0;point=null;setHover(null);
       if(!immediate && scene.dataset.gaze==='returning')return;
       clearTimeout(returnTimer);
       if(!scene.hasAttribute('data-gaze'))return;
-      gaze.style.removeProperty('--lulu-eye-x');
-      gaze.style.removeProperty('--lulu-eye-y');
-      if(immediate){
-        scene.removeAttribute('data-gaze');
-      }else{
-        scene.dataset.gaze='returning';
-        returnTimer=setTimeout(()=>scene.removeAttribute('data-gaze'),170);
-      }
+      gaze.style.removeProperty('--lulu-eye-x');gaze.style.removeProperty('--lulu-eye-y');
+      if(immediate)delete scene.dataset.gaze;
+      else{scene.dataset.gaze='returning';returnTimer=setTimeout(()=>delete scene.dataset.gaze,170);}
     }
     function draw(){
-      frame=0;
-      if(!point || !scene.hasAttribute('data-live'))return;
-      const box=scene.getBoundingClientRect();
-      if(!box.width || !box.height)return;
-      if(point.x<box.left || point.x>box.right || point.y<box.top || point.y>box.bottom){resetGaze();return;}
-      const dx=((point.x-box.left)/box.width-247/512)/.37;
-      const dy=((point.y-box.top)/box.height-241/512)/.37;
-      const scale=Math.max(1,Math.hypot(dx,dy));
+      frame=0;if(!point)return;
+      const live=scene.hasAttribute('data-live');
+      const geometry=contact?.geometry||measure();
+      const p=coordinates(point,geometry);if(!p)return;
+      if(contact && contact.part && point.drag){
+        const dx=p.x-contact.p.x,dy=p.y-contact.p.y;
+        if(Math.hypot(dx,dy)>4)scene.dataset.touchPhase='dragging';
+        if(live){motion.move(dx,dy,point.pressure);if(contact.part.endsWith('cheek'))cheeks?.move(p.x,p.y);}
+      }
+      if(!live)return;
+      if(p.stageX<0||p.stageX>512||p.stageY<0||p.stageY>512){
+        if(!contact)resetGaze();
+        return;
+      }
+      if(!contact && point.mouse)setHover(locatePart(p));
+      const dx=(p.stageX-247)/190,dy=(p.stageY-241)/190,scale=Math.max(1,Math.hypot(dx,dy));
       clearTimeout(returnTimer);
       const x=(12*dx/scale).toFixed(2),y=(8*dy/scale).toFixed(2);
-      gaze.style.setProperty('--lulu-eye-x',x+'px');
-      gaze.style.setProperty('--lulu-eye-y',y+'px');
+      gaze.style.setProperty('--lulu-eye-x',x+'px');gaze.style.setProperty('--lulu-eye-y',y+'px');
       scene.dataset.gaze=Math.abs(x)+Math.abs(y)<.3?'center':'active';
     }
-    function follow(event){
-      if(!scene.hasAttribute('data-live'))return;
-      point={x:event.clientX,y:event.clientY};
+    function follow(event,drag=false){
+      if(!contact && !scene.hasAttribute('data-live'))return;
+      point={x:event.clientX,y:event.clientY,pressure:event.pressure,mouse:event.pointerType==='mouse',drag};
       if(!frame)frame=requestAnimationFrame(draw);
     }
+    function clearTouch(){
+      clearTimeout(reboundTimer);reboundTimer=null;
+      delete scene.dataset.touchPart;delete scene.dataset.touchPhase;delete scene.dataset.pressed;
+      motion.clear();
+    }
     function release(event,canceled=false){
-      if(contact && event.pointerId!==undefined && event.pointerId!==contact.id)return;
-      if(contact && (canceled || performance.now()-contact.start>=500))swallowTap=true;
+      if(!contact || (event.pointerId!==undefined&&event.pointerId!==contact.id))return;
+      const {part,id}=contact;
+      // Flush the last coalesced movement even if down, move and up share a frame.
+      if(!canceled && frame && point?.drag){cancelAnimationFrame(frame);draw();}
       contact=null;
-      scene.removeAttribute('data-pressed');
-      resetGaze();
+      if(button.hasPointerCapture?.(id))button.releasePointerCapture(id);
+      delete scene.dataset.pressed;
+      if(canceled){clearTouch();cheeks?.reset();}
+      else if(part){
+        scene.dataset.touchPhase='released';motion.release();
+        if(part.endsWith('cheek'))cheeks?.release();
+        reboundTimer=setTimeout(clearTouch,660);
+      }
+      if(event.pointerType!=='mouse' || canceled)resetGaze(canceled);
     }
     on('pointerdown',event=>{
-      if(!event.isPrimary || event.button!==0)return;
-      swallowTap=false;
-      if(scene.hasAttribute('data-live'))scene.dataset.pressed='';
-      if(event.pointerType==='touch'||event.pointerType==='pen'){
-        contact={id:event.pointerId,x:event.clientX,y:event.clientY,start:performance.now()};
+      if(!event.isPrimary || event.button!==0 || contact)return;
+      const geometry=measure(),p=coordinates({x:event.clientX,y:event.clientY},geometry);
+      if(!p)return;
+      const part=locatePart(p);
+      clearTouch();setHover(null);
+      contact={id:event.pointerId,geometry,p,part};
+      if(part){
+        button.setPointerCapture?.(event.pointerId);
+        scene.dataset.touchPart=part;scene.dataset.touchPhase='pressed';scene.dataset.pressed='';
+        clearTimeout(hintTimer);if(hint)hint.textContent=touchText[part];if(status)status.textContent=touchText[part];
+        hintTimer=setTimeout(()=>{if(hint)hint.textContent=hintText},2100);
+        if(scene.hasAttribute('data-live')){
+          motion.press(part,p);
+          if(part.endsWith('cheek'))cheeks?.press(part.split('-')[0],p.x,p.y);
+        }
       }
       follow(event);
     },{passive:true});
     on('pointermove',event=>{
-      if(!event.isPrimary)return;
-      if(event.pointerType!=='mouse'){
-        if(!contact || event.pointerId!==contact.id)return;
-        if(Math.hypot(event.clientX-contact.x,event.clientY-contact.y)>8)swallowTap=true;
-      }
-      follow(event);
+      if(!event.isPrimary || (contact?event.pointerId!==contact.id:event.pointerType!=='mouse'))return;
+      follow(event,!!contact);
     },{passive:true});
-    on('pointerup',event=>{
-      if(event.pointerType==='mouse')scene.removeAttribute('data-pressed');
-      else release(event);
-    },{passive:true});
-    for(const type of ['pointerleave','pointercancel','lostpointercapture','blur']){
-      on(type,event=>release(event,true),{passive:true});
+    on('pointerup',event=>release(event),{passive:true});
+    on('pointerleave',event=>{if(!contact)resetGaze();else if(!button.hasPointerCapture?.(event.pointerId))release(event,true);},{passive:true});
+    for(const type of ['pointercancel','lostpointercapture','blur'])on(type,event=>release(event,true),{passive:true});
+    on('contextmenu',event=>{if(contact)event.preventDefault()});
+    function attachCheeks(){
+      if(!cheeks && loaded)cheeks=window.LULU_CHEEKS?.create(scene,texture);
+      else cheeks?.warm();
     }
-    on('contextmenu',event=>{if(contact||swallowTap)event.preventDefault()});
-    on('click',event=>{
-      if(!swallowTap || (!event.detail&&!event.pointerType))return;
-      swallowTap=false;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    },true);
     function suspend(){
-      if(contact)swallowTap=true;
-      contact=null;
-      scene.removeAttribute('data-pressed');
-      resetGaze(true);
+      const id=contact?.id;contact=null;
+      if(id!==undefined && button.hasPointerCapture?.(id))button.releasePointerCapture(id);
+      clearTouch();cheeks?.reset();resetGaze(true);clearTimeout(hintTimer);
+      if(hint)hint.textContent=hintText;
     }
-    return {suspend,dispose(){suspend();listeners.forEach(remove=>remove())}};
+    return {attachCheeks,suspend,dispose(){suspend();cheeks?.dispose();listeners.forEach(remove=>remove())}};
   }
   function update(){
     if(!stage)return;
@@ -203,7 +370,10 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     const live=visible && !document.hidden && !reduce.matches;
     stage.toggleAttribute('data-live',live && loaded);
     stage.toggleAttribute('data-layered',loaded && !reduce.matches);
-    if(live && loaded)stage.querySelector('.lulu-gaze image:not([href])')?.setAttribute('href',asset);
+    if(live && loaded){
+      handlers?.attachCheeks();
+      stage.querySelector('.lulu-gaze image:not([href])')?.setAttribute('href',asset);
+    }
     if(!live || texture)return;
     texture=new Image();
     texture.onload=()=>{loaded=true;update()};
@@ -237,7 +407,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       stage.setAttribute('aria-hidden','true');
       stage.style.setProperty('--lulu-texture','url("'+asset+'")');
       picture.before(stage);
-      stage.innerHTML='<span class="lulu-water"></span><span class="lulu-water-back"></span><span class="lulu-figure"><span class="lulu-torso"></span><span class="lulu-look"><span class="lulu-nod"><span class="lulu-head"><span class="lulu-sprout"><span></span></span>'+gazeMarkup()+'<span class="lulu-eyes"><span></span></span><span class="lulu-mouth"><span></span></span></span></span></span></span><span class="lulu-wake"></span>';
+      stage.innerHTML='<span class="lulu-water"></span><span class="lulu-water-back"></span><span class="lulu-figure"><span class="lulu-torso"></span><span class="lulu-look"><span class="lulu-nod"><span class="lulu-head"><span class="lulu-touch-skin"><i></i></span><span class="lulu-sprout"><span></span></span>'+gazeMarkup()+'<span class="lulu-eyes"><span></span></span><span class="lulu-touch-lids"><i></i></span><span class="lulu-mouth"><span></span></span></span></span></span></span><span class="lulu-wake"></span><span class="lulu-touch-ripple"></span>';
       // Pinned release pages set a base URL for assets. SVG paint servers belong to this document.
       if(document.baseURI!==document.URL){
         const docURL=document.URL.split('#')[0].replace(/["\\]/g,'\\$&');

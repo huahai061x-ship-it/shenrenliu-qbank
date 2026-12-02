@@ -1241,17 +1241,79 @@ html .btn.history-entry{color:var(--hero-blue);background:var(--ice-face);border
  }
 }
 
-.forming-comparisons {margin:14px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow-wrap:anywhere}
-.forming-comparisons summary {display:list-item;padding:12px 14px;min-height:44px;box-sizing:border-box;color:var(--brand);font-weight:700;cursor:pointer}
-.forming-comparisons .comparison-current,.forming-comparisons .comparison-related {padding:12px 14px;border-top:1px solid var(--line)}
-.forming-comparisons .comparison-current {background:var(--soft)}
-.forming-comparisons ul {list-style:none;padding:0;margin:0}
-.forming-comparisons h4 {margin:0;color:var(--muted);font-size:.9em}
-.forming-comparisons p {margin:6px 0;line-height:1.65}
-.forming-comparisons .comparison-answer span,.forming-comparisons .comparison-options {color:var(--muted);font-size:.9em}
+.forming-comparisons {margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow-wrap:anywhere}
+.forming-comparisons summary {display:list-item;padding:11px 14px;min-height:44px;box-sizing:border-box;color:var(--brand);font-weight:700;cursor:pointer}
+.forming-comparisons ul {margin:0;padding:0;list-style:none}
+.forming-comparisons .comparison-related {padding:8px 14px 10px;border-top:1px solid var(--line)}
+.forming-comparisons .comparison-open {display:block;width:100%;min-height:44px;padding:2px 0;border:0;background:transparent;color:var(--brand);font:inherit;text-align:left;cursor:pointer}
+.forming-comparisons .comparison-open:hover .comparison-stem,.forming-comparisons .comparison-open:focus-visible .comparison-stem {text-decoration:underline}
+.forming-comparisons .comparison-label,.forming-comparisons .comparison-stem {display:block;line-height:1.5}
+.forming-comparisons .comparison-label,.forming-comparisons .comparison-answer span,#comparisonReviewDialog .comparison-answer span {font-size:.88em;color:var(--muted)}
 .forming-comparisons .comparison-pattern {color:var(--brand);font-weight:600}
-.forming-comparisons .comparison-note {margin-top:8px}
-@media (min-width:901px){
- .forming-comparisons .comparison-body {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
- .forming-comparisons .comparison-current {border-right:1px solid var(--line);border-bottom-left-radius:12px}
+.forming-comparisons p {margin:3px 0;line-height:1.55}
+.forming-comparisons>.comparison-options,.forming-comparisons>.comparison-reason,.forming-comparisons>.comparison-caption {margin:0 14px 8px}
+.forming-comparisons .comparison-current-key {display:inline-block;margin-inline-start:1em}
+.forming-comparisons .comparison-caption {font-size:.9em;color:var(--muted)}
+#comparisonReviewDialog {box-sizing:border-box;max-height:85vh;overflow:auto;overflow-wrap:anywhere}
+#comparisonReviewDialog .comparison-dialog-head {display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+#comparisonReviewDialog h2 {margin:0;font-size:1.1em}
+#comparisonReviewDialog .comparison-dialog-head button {flex:none}
+
+/* Touch the portrait, or enter the room independently of the picture. */
+.lulu-controls{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4px;width:100%;max-width:204px}
+.lulu-controls .lulu-play-button{min-width:0;padding-inline:3px;white-space:nowrap}
+.home-content .lulu-mascot #luluTouchHint{margin:3px 0 0;line-height:1.4;color:var(--muted);font-size:12px;text-align:center}
+.home-content .lulu-mascot:has(.routine-bubble){row-gap:3px}
+.home-content .lulu-mascot:has(.routine-bubble) .routine-bubble{margin-bottom:7px}
+.lulu-touch-skin,.lulu-touch-ripple{display:none;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  #luluHomeButton.lulu-button .lulu-scene .lulu-look,
+  #luluHomeButton.lulu-button .lulu-scene .lulu-nod{transform:none}
+  #luluHomeButton.lulu-button .lulu-scene .lulu-sprout{transform:rotate(0deg)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live][data-hover-part="leaf"] .lulu-sprout{transform:rotate(5deg)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live]:is([data-hover-part="left-ear"],[data-hover-part="left-cheek"]) .lulu-look{transform:rotate(-1.3deg)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live]:is([data-hover-part="right-ear"],[data-hover-part="right-cheek"]) .lulu-look{transform:rotate(1.3deg)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live]:is([data-hover-part="nose"],[data-hover-part="forehead"]) .lulu-nod{transform:translateY(.6%)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live][data-hover-part="cap"] .lulu-sprout{transform:rotate(-3.5deg)}
+  #luluHomeButton.lulu-button .lulu-scene[data-live][data-touch-part] .lulu-nod{transition:none;transform:translateY(var(--lulu-touch-nod,0%)) rotate(var(--lulu-touch-tilt,0deg))}
+  #luluHomeButton.lulu-button .lulu-scene[data-live][data-touch-part] .lulu-sprout{transition:none;transform:rotate(var(--lulu-touch-leaf,0deg))}
+  #luluHomeButton.lulu-button .lulu-scene[data-live][data-touch-part="body"] .lulu-figure{transform:translate(var(--lulu-touch-body-x,0%),var(--lulu-touch-body-y,0%))}
+  #luluHomeButton .lulu-scene[data-touch-part] .lulu-touch-skin{position:absolute;inset:0;pointer-events:none;mask-image:radial-gradient(ellipse var(--skin-width) var(--skin-height) at var(--skin-cx) var(--skin-cy),#000 30%,transparent 99%);-webkit-mask-image:radial-gradient(ellipse var(--skin-width) var(--skin-height) at var(--skin-cx) var(--skin-cy),#000 30%,transparent 99%)}
+  #luluHomeButton .lulu-scene:is([data-touch-part="nose"],[data-touch-part="cap"],[data-touch-part="forehead"],[data-touch-part$="-ear"]) .lulu-touch-skin{display:block}
+  .lulu-touch-skin>i{position:absolute;inset:0;background:var(--lulu-texture) no-repeat 0 0/153.125% 137.109375%;transform-origin:var(--skin-cx) var(--skin-cy);transform:translate(var(--lulu-touch-skin-x,0%),var(--lulu-touch-skin-y,0%)) rotate(var(--lulu-touch-skin-roll,0deg)) scaleY(var(--lulu-touch-squeeze,1))}
+  .lulu-scene[data-touch-part="nose"]{--skin-width:19%;--skin-height:12%;--skin-cx:48%;--skin-cy:65%}
+  .lulu-scene[data-touch-part="forehead"]{--skin-width:10%;--skin-height:7%;--skin-cx:var(--lulu-contact-x);--skin-cy:var(--lulu-contact-y)}
+  .lulu-scene[data-touch-part="cap"]{--skin-width:15%;--skin-height:10%;--skin-cx:var(--lulu-contact-x);--skin-cy:var(--lulu-contact-y)}
+  .lulu-scene[data-touch-part$="-ear"]{--skin-width:4.8%;--skin-height:5.8%;--skin-cy:28%}
+  .lulu-scene[data-touch-part="left-ear"]{--skin-cx:14.2%}.lulu-scene[data-touch-part="right-ear"]{--skin-cx:83%}
+  #luluHomeButton .lulu-scene[data-touch-part]:not([data-touch-part="nose"]) .lulu-mouth>span{transform:none}
+  #luluHomeButton .lulu-scene[data-live]:is([data-touch-part="water"],[data-touch-part="body"]) .lulu-touch-ripple{
+    display:block;position:absolute;z-index:3;left:var(--lulu-water-x);top:var(--lulu-water-y);width:29%;height:5%;
+    border:1.5px solid var(--water-light);border-bottom-color:var(--water-edge);border-radius:50%;
+    transform:translate(-50%,-50%) translate(var(--lulu-touch-ripple-x,0%),var(--lulu-touch-ripple-y,0%)) rotate(var(--lulu-touch-ripple-tilt,0deg)) scale(var(--lulu-touch-ripple-width,1),var(--lulu-touch-ripple-height,1));
+  }
+  .lulu-touch-ripple::before,.lulu-touch-ripple::after{content:'';position:absolute;inset:-50% -27%;border:1px solid var(--water-edge);border-left-color:transparent;border-right-color:transparent;border-radius:50%;opacity:.8}
+  .lulu-touch-ripple::after{inset:-120% -52%;opacity:.42}
+  #luluHomeButton .lulu-scene[data-touch-phase="released"] .lulu-touch-ripple{animation:lulu-touch-wave .64s ease-out both}
+}
+@keyframes lulu-touch-wave{from{opacity:1;scale:.86}to{opacity:0;scale:1.28}}
+.lulu-touch-lids{display:none}
+@media(prefers-reduced-motion:no-preference){
+  #luluHomeButton .lulu-scene[data-live][data-touch-part$="-eye"] .lulu-touch-lids{
+    display:block;position:absolute;left:21.484375%;top:38.671875%;width:53.125%;height:15.234375%;overflow:hidden;pointer-events:none
+  }
+  .lulu-scene[data-touch-part="left-eye"] .lulu-touch-lids{clip-path:inset(0 50% 0 0)}
+  .lulu-scene[data-touch-part="right-eye"] .lulu-touch-lids{clip-path:inset(0 0 0 50%)}
+  .lulu-touch-lids>i{display:block;width:100%;height:900%;background:var(--lulu-texture) no-repeat right top/288.2353% 100%;transform:translateY(var(--lulu-touch-lid,0%))}
+  #luluHomeButton .lulu-scene[data-live]:is([data-touch-part="mouth"],[data-touch-part="chin"]) .lulu-mouth{transform:rotate(var(--lulu-touch-mouth-roll,0deg)) scaleX(var(--lulu-touch-mouth-width,1))}
+  #luluHomeButton .lulu-scene[data-live]:is([data-touch-part="mouth"],[data-touch-part="chin"]) .lulu-mouth>span{animation:none;background-position-y:99.697885%;transform:translateX(var(--lulu-touch-mouth-frame,0%))}
+}
+@media(prefers-reduced-motion:no-preference){
+  #luluHomeButton:has(.lulu-scene[data-live]){filter:none;transition:none}
+}
+/* The smooth muzzle sits directly above the baked neutral mouth. Keep that line
+   outside the moving skin sample even at maximum upward drag. */
+.lulu-scene[data-touch-part="nose"] .lulu-touch-skin>i{
+  -webkit-mask-image:linear-gradient(#000 0 72%,transparent 75%);
+  mask-image:linear-gradient(#000 0 72%,transparent 75%);
 }

@@ -138,6 +138,9 @@ jobs:
       - name: Test Lulu gaze and interactions
         timeout-minutes: 3
         run: node tests/lulu-interactions-browser.cjs
+      - name: Test local touch deformation and release
+        timeout-minutes: 4
+        run: node tests/lulu-touch-regions-browser.cjs
       - name: Test exam history and practice sessions
         run: |
           node tests/exam-history-browser.cjs

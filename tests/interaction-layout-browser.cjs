@@ -21,7 +21,7 @@ try{
  assert.equal(await p.locator('[data-beijing-clock]').count(),0);assert.equal(await p.locator('.home-text-links button').count(),0);
  assert.equal(await p.evaluate(()=>BEIJING_CLOCK.parts(Date.UTC(2026,9,25,23,1)).hour),7);
  results.push('14种宽度的四个工具图标同排、无横向溢出、版本时间可见；首页去除重复入口与可见时钟，内部北京时间继续工作');
- await p.setViewportSize({width:390,height:844});await p.locator('#luluHomeButton').click();await settle();
+ await p.setViewportSize({width:390,height:844});await p.locator('#luluRoomButton').click();await settle();
  const before=await p.evaluate(()=>JSON.stringify(BANK_RUNTIME.app.getStore()));
  assert.equal(await p.locator('.lulu-room-entries .mode-card').count(),3);const note=await p.locator('#luluOrangeNote').innerText();await p.getByRole('button',{name:'再抽一句',exact:true}).click();assert.notEqual(await p.locator('#luluOrangeNote').innerText(),note);assert.equal(await p.evaluate(()=>JSON.stringify(BANK_RUNTIME.app.getStore())),before);
  await p.screenshot({path:path.join(out,'噜噜小屋-390.png'),fullPage:true});

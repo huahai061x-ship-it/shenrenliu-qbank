@@ -10,6 +10,7 @@ const origin = 'https://lulu.test';
 const scene = '#luluHomeButton .lulu-scene';
 const playButton = '#luluPlayButton';
 const homeButton = '#luluHomeButton';
+const roomButton = '#luluRoomButton';
 const quietHour = '2026-12-02T02:00:00Z';
 const lunch = '2026-12-02T03:45:00Z';
 const actions = ['dip', 'leaf', 'shake', 'tilt'];
@@ -106,6 +107,8 @@ async function desktopControls(browser) {
     await page.locator(homeButton).press('Enter');
     await roomAndBack(page);
     await page.locator(homeButton).click();
+    assert.equal(await page.locator('.home-content').count(), 1, '点击头像应留在首页');
+    await page.locator(roomButton).click();
     await roomAndBack(page);
     assert.deepEqual(await learning(page), saved, '逗噜噜和进出小屋不改学习记录');
   } finally { await page.close(); }
@@ -150,6 +153,8 @@ async function touchControls(browser) {
     assert.equal(await page.locator(scene + '[data-pressed]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.luluActionStarts), [], '滚动和取消不得误触长按彩蛋');
     await button.tap();
+    assert.equal(await page.locator('.home-content').count(), 1, '轻触头像应留在首页');
+    await page.locator(roomButton).tap();
     await roomAndBack(page);
     assert.deepEqual(await learning(page), saved);
   } finally { await page.close(); }
@@ -356,8 +361,10 @@ async function routineAndSettings(browser) {
     await page.evaluate(() => localStorage.removeItem(window.ROUTINE_EGGS.storageKey));
     await page.reload();
     await bubble.waitFor();
-    // Test the original portrait link while a routine bubble shares its container.
+    // Both portrait and room entry remain usable under the routine greeting.
     await page.locator(homeButton).tap();
+    assert.equal(await page.locator('.home-content').count(), 1);
+    await page.locator(roomButton).tap();
     await roomAndBack(page);
 
     await page.evaluate(() => openSettings());
@@ -372,6 +379,8 @@ async function routineAndSettings(browser) {
     await page.locator(playButton).tap();
     await action(page);
     await page.locator(homeButton).tap();
+    assert.equal(await page.locator('.home-content').count(), 1);
+    await page.locator(roomButton).tap();
     await roomAndBack(page);
   } finally { await page.close(); }
 }
@@ -414,7 +423,7 @@ async function pairedQuestionReward(browser) {
   } finally { await page.close(); }
 }
 
-(async () => {
+async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   try {
     await desktopControls(browser);
@@ -429,4 +438,7 @@ async function pairedQuestionReward(browser) {
     await pairedQuestionReward(browser);
     console.log('PASS 五种屏宽的鼠标/触屏双眼追视像素、取消回中、头像外滚动、四种动作、连点、键盘、减少动态、隐藏恢复、日程气泡、关闭主动提醒、严格考试交卷解锁火眼辨双题及重进图鉴。');
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+module.exports = { home, root };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

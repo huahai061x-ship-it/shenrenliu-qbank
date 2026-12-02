@@ -2,6 +2,7 @@
 'use strict';
 const structuredClone=window.QBANK_COMPAT?.cloneData || globalThis.structuredClone;
 const BANK_RUNTIME=window.BANK_RUNTIME, BANK_Q=window.QUESTION_BANK||[], ALL_Q=BANK_RUNTIME?.allQuestions||BANK_Q;
+const questionIndex=BANK_RUNTIME?.ctx?.byId||new Map(ALL_Q.map(q=>[q.id,q]));
 let Q=BANK_Q;
 const PED=window.HOS_PEDAGOGY||{};
 const FILL_BANK=PED.fillBank||{};
@@ -703,7 +704,7 @@ function renderHome(){enterPage('home',()=>renderHome());view='home';migrateRece
  const choosing=$('#recentActivityPicker')?.open===true;
  const scope=BANK_RUNTIME?.ctx?.scopeKey||'hos_2026', rows=(S.recentSessions||[]).filter(row=>row.scopeKey===scope);
  app(`<div class="home-content">
-<section class="hero compact-hero"><div class="panel hero-main lulu-hero"><div class="hero-copy"><div class="hero-heading"><h1><span>神人刘题库</span><span>训练站</span></h1></div><div class="hero-caption"><button class="hero-bank-picker" type="button" onclick="window.BANK_RUNTIME?.openSelector()" aria-haspopup="dialog"><span class="hero-bank-label">选择题库<span class="hero-bank-arrow" aria-hidden="true">›</span></span><span class="hero-bank-current">${BANK_RUNTIME?esc(BANK_RUNTIME.exportBankSummary()):'HOS 应知应会'}</span>${BANK_RUNTIME?.errors.length?'<span class="hero-bank-error">部分题库未加载，点击查看</span>':''}</button><button type="button" class="home-topic-trigger" onclick="openContentTopicPicker()" aria-haspopup="dialog">内容：${esc(contentTopicName())}<span aria-hidden="true"> ›</span></button></div></div><div class="lulu-mascot"><span id="luluSpeech" class="lulu-speech" aria-hidden="true">点击我试试吧～</span><button id="luluHomeButton" class="lulu-button" type="button" onclick="openLuluRoom()" aria-label="水豚噜噜：打开学习记录和掌握地图" title="水豚噜噜 · 点击探索学习小屋">${window.LULU?.imageMarkup(512,512)||'<img src="lulu-mascot.png" width="512" height="512" alt="" draggable="false">' }<span class="lulu-label">学习小屋 ›</span></button><button id="luluPlayButton" class="lulu-play-button" type="button" onclick="window.LULU_PORTRAIT?.play()">逗逗噜噜</button><span id="luluActionStatus" role="status" aria-atomic="true"></span></div>${homeStudyActions(rows)}</div></section>
+<section class="hero compact-hero"><div class="panel hero-main lulu-hero"><div class="hero-copy"><div class="hero-heading"><h1><span>神人刘题库</span><span>训练站</span></h1></div><div class="hero-caption"><button class="hero-bank-picker" type="button" onclick="window.BANK_RUNTIME?.openSelector()" aria-haspopup="dialog"><span class="hero-bank-label">选择题库<span class="hero-bank-arrow" aria-hidden="true">›</span></span><span class="hero-bank-current">${BANK_RUNTIME?esc(BANK_RUNTIME.exportBankSummary()):'HOS 应知应会'}</span>${BANK_RUNTIME?.errors.length?'<span class="hero-bank-error">部分题库未加载，点击查看</span>':''}</button><button type="button" class="home-topic-trigger" onclick="openContentTopicPicker()" aria-haspopup="dialog">内容：${esc(contentTopicName())}<span aria-hidden="true"> ›</span></button></div></div><div class="lulu-mascot"><span id="luluSpeech" class="lulu-speech" aria-hidden="true">点击我试试吧～</span><button id="luluHomeButton" class="lulu-button" type="button" onclick="if(event.detail===0)openLuluRoom()" aria-label="水豚噜噜，点按或拖动头像互动，键盘激活进入学习小屋" title="点按或拖动噜噜的脸颊、帽子和水面">${window.LULU?.imageMarkup(512,512)||'<img src="lulu-mascot.png" width="512" height="512" alt="" draggable="false">' }</button><span id="luluTouchHint" class="lulu-label">点按或拖动头像</span><div class="lulu-controls"><button id="luluRoomButton" class="lulu-play-button" type="button" onclick="openLuluRoom()" aria-label="进小屋，查看学习记录和掌握地图">进小屋</button><button id="luluPlayButton" class="lulu-play-button" type="button" onclick="window.LULU_PORTRAIT?.play()">逗逗噜噜</button></div><span id="luluActionStatus" role="status" aria-atomic="true"></span></div>${homeStudyActions(rows)}</div></section>
 ${DATA_WARNINGS.length?`<div class="notice danger-notice"><b>数据安全提示：</b>${esc([...new Set(DATA_WARNINGS)].join('；'))}</div>`:''}
 ${BANK_AUDIT_ERRORS.length?`<div class="notice danger-notice"><b>题库数据自检未通过：</b>${esc(BANK_AUDIT_ERRORS.slice(0,5).join('；'))}</div>`:''}
 <div class="section-title shortcut-title"><div><h2>我的快捷入口</h2></div><button class="btn small" onclick="openShortcutSettings()">编辑快捷入口</button></div><section class="mode-grid core-mode-grid">
@@ -1086,44 +1087,101 @@ function sameComparisonSet(a,b){
  const left=comparisonSet(a),right=comparisonSet(b);
  return left.length===right.length&&left.every((value,i)=>value===right[i]);
 }
-function comparisonQuestion(q){
- const answerLabel=objectiveNeedsReview(q)?'按原题判分 · 待核验':'原题答案';
- return `<p class="comparison-stem">${esc(displayText(q.stem))}</p><p class="comparison-answer"><span>${answerLabel}</span> <strong>${esc(q.answers.map(displayText).join('、'))}</strong></p>`;
+function relatedQuestion(bankId,sourceId){
+ if(!Number.isInteger(sourceId)||sourceId<1||sourceId>999999)return;
+ const id=window.BANK_CORE?window.BANK_CORE.id(bankId,sourceId):sourceId;
+ const q=questionIndex.get(id);
+ if(q&&(q.bankId||'hos_2026')===bankId)return q;
 }
-function renderFormingComparisons(q){
+function comparisonLabel(q){return [q.bankName,q.originalLabel||'原题 '+(q.sourceQuestionId||q.id)].filter(Boolean).join(' · ')}
+function comparisonAnswer(q){
+ const pending=q.type!=='fill'&&objectiveNeedsReview(q);
+ return `<p class="comparison-answer"><span>${pending?'按原题判分 · 待核验':'原题答案'}</span> <strong>${esc(q.answers.map(displayText).join('、'))}</strong></p>`;
+}
+function renderRelatedQuestions(q,fromPaper=false){
  if(!q||q.archivedEdition||isActiveExam())return '';
- const links=window.FORMING_COMPARISONS?.lookup(q.bankId,q.sourceQuestionId);
- if(!links?.length||!BANK_RUNTIME?.ctx)return '';
- const rows=[];
- for(const link of links){
-  const other=BANK_RUNTIME.ctx.byId.get(window.BANK_CORE.id(link.bankId,link.questionId));
-  if(!other)continue;
-  const shared=q.type!=='judge'&&other.type!=='judge'&&sameComparisonSet(q.options,other.options);
-  rows.push({other,note:link.note,shared,different:!sameComparisonSet(q.answers,other.answers)});
+ const bank=q.bankId||'hos_2026',sourceId=q.sourceQuestionId||q.id;
+ const rows=new Map();
+ function rowFor(bankId,id){
+  if(bankId===bank&&id===sourceId)return;
+  const other=relatedQuestion(bankId,id);
+  if(!other)return;
+  // Compiled IDs encode the bank and original question number.
+  if(!rows.has(other.id))rows.set(other.id,{other,notes:new Set(),reasons:new Set(),rank:2});
+  return rows.get(other.id);
  }
- if(!rows.length)return '';
- // Show identical choices with different keys first, independent of shuffled answer letters.
- rows.sort((a,b)=>Number(b.shared&&b.different)-Number(a.shared&&a.different)||Number(b.shared)-Number(a.shared));
- const label=question=>esc(question.bankName+' · '+question.originalLabel);
- const options=rows.some(row=>row.shared)?`<p class="comparison-options">本题选项　${esc(q.options.map(displayText).join(' ／ '))}</p>`:'';
- const comparisons=rows.map(({other,note,shared,different})=>`<li class="comparison-related" data-bank-id="${esc(other.bankId)}" data-question-id="${other.sourceQuestionId}">
-  <h4>${label(other)}</h4>${comparisonQuestion(other)}
-  ${shared?`<p class="comparison-pattern">${different?'选项相同，答案不同':'选项和答案相同'}</p>`:''}
-  <p class="comparison-note"><b>区分要点</b>　${esc(note)}</p></li>`).join('');
- return `<details class="forming-comparisons"><summary>易混题对照 · ${rows.length} 题</summary>
-  <div class="comparison-body"><div class="comparison-current"><h4>本题 · ${label(q)}</h4>${comparisonQuestion(q)}${options}</div>
-  <ul>${comparisons}</ul></div></details>`;
+ for(const link of window.FORMING_COMPARISONS?.lookup(bank,sourceId)||[]){
+  const row=rowFor(link.bankId,link.questionId);if(!row)continue;
+  row.notes.add(link.note);
+  row.shared=q.type!=='judge'&&row.other.type!=='judge'&&sameComparisonSet(q.options,row.other.options);
+  row.different=!sameComparisonSet(q.answers,row.other.answers);
+  row.rank=row.shared&&row.different?0:1;
+ }
+ for(const connection of objectiveAnalysis(q)?.connections||[]){
+  const row=rowFor(bank,connection.questionId);
+  if(row&&connection.reason)row.reasons.add(connection.reason);
+ }
+ if(!rows.size)return '';
+ const ordered=[...rows.values()].sort((a,b)=>a.rank-b.rank);
+ let sharedOptions='';
+ if(ordered.some(row=>row.shared)){
+  const showKey=ordered.some(row=>row.shared&&row.different);
+  const currentKey=showKey?`<span class="comparison-current-key"><b>本题${objectiveNeedsReview(q)?'按原题判分 · 待核验':'原题答案'}</b>　${esc(q.answers.map(displayText).join('、'))}</span>`:'';
+  sharedOptions=`<p class="comparison-options"><b>共同选项</b>　${esc(q.options.map(displayText).join(' ／ '))}${currentKey}</p>`;
+ }
+ const reasons=new Map();
+ for(const row of ordered)for(const reason of row.reasons){
+  if(!reasons.has(reason))reasons.set(reason,{rows:[],id:`relation-${q.id}-${reasons.size}`});
+  reasons.get(reason).rows.push(row);
+ }
+ const sharedReasons=[...reasons].filter(([,group])=>group.rows.length>1).map(([reason,group])=>{
+  const numbers=group.rows.map(({other})=>other.sourceQuestionId||other.id).join('、');
+  return `<p class="comparison-reason" id="${group.id}"><b>原题 ${numbers} 的关联理由</b>　${esc(reason)}</p>`;
+ }).join('');
+ const items=ordered.map(({other,notes,reasons:rowReasons,shared,different})=>{
+  const linked=[...rowReasons].filter(r=>reasons.get(r).rows.length>1).map(r=>reasons.get(r).id);
+  const own=[...rowReasons].filter(r=>reasons.get(r).rows.length===1);
+  const pattern=shared?(different?'选项相同，答案不同':'选项和答案相同'):'';
+  return `<li class="comparison-related" data-bank-id="${esc(other.bankId||bank)}" data-question-id="${other.sourceQuestionId||other.id}"${linked.length?` aria-describedby="${linked.join(' ')}"`:''}>
+   <button type="button" class="comparison-open" onclick="openComparisonQuestion(this)"><span class="comparison-label">${esc(comparisonLabel(other))}${pattern?` <span class="comparison-pattern">· ${pattern}</span>`:''}</span><span class="comparison-stem">${esc(displayText(other.stem))}</span></button>
+   ${comparisonAnswer(other)}${[...notes].map(note=>`<p class="comparison-note"><b>区分要点</b>　${esc(note)}</p>`).join('')}${own.map(reason=>`<p class="comparison-reason"><b>关联理由</b>　${esc(reason)}</p>`).join('')}</li>`;
+ }).join('');
+ return `<details class="forming-comparisons" data-source-id="${q.id}"><summary>易混与关联题 · ${rows.size} 题</summary>
+  ${fromPaper?'<p class="comparison-caption">关联题取自当前题库。</p>':''}${sharedOptions}${sharedReasons}<ul>${items}</ul></details>`;
 }
-function renderLibraryConnections(q){const a=objectiveAnalysis(q),bank=q.bankId||'hos_2026',rows=(a?.connections||[]).map(c=>({...c,q:ALL_Q.find(target=>(target.bankId||'hos_2026')===bank&&(target.sourceQuestionId||target.id)===c.questionId)})).filter(c=>c.q&&c.q.id!==q.id);if(!rows.length)return '';const reasons=[...new Set(rows.map(c=>c.reason))];return `<details class="library-connections"><summary>把前后知识连起来看 · ${rows.length}道相关题</summary>${reasons.map(reason=>`<p>${esc(reason)}</p><ul>${rows.filter(c=>c.reason===reason).map(c=>`<li><button class="btn small" onclick="reviewOne(${c.q.id})">${esc(c.q.originalLabel||'原题'+(c.q.sourceQuestionId||c.q.id))} · ${esc(displayText(c.q.stem).slice(0,100))}</button><small>${objectiveNeedsReview(c.q)?'待核验 · 原题标注：':'对照要点：'}${esc(c.q.answers.join('；'))}</small></li>`).join('')}</ul>`).join('')}</details>`}
+function openComparisonQuestion(button){
+ if(isActiveExam())return;
+ const li=button.closest('.comparison-related'),panel=button.closest('.forming-comparisons');
+ if(!li||!panel)return;
+ const q=relatedQuestion(li.dataset.bankId,Number(li.dataset.questionId)),source=questionIndex.get(Number(panel.dataset.sourceId));
+ if(!q||!source)return;
+ if(source.bankId===q.bankId&&(!BANK_RUNTIME||BANK_RUNTIME.isVisible(q)))return reviewOne(q.id,button);
+ const dialog=document.createElement('dialog');dialog.id='comparisonReviewDialog';dialog.className='feedback-dialog';
+ dialog.setAttribute('aria-labelledby','comparisonReviewTitle');
+ const why=objectiveAnalysis(q)?.why||q.explanation||'';
+ dialog.innerHTML=`<form method="dialog"><div class="comparison-dialog-head"><h2 id="comparisonReviewTitle">${esc(comparisonLabel(q))}</h2><button class="btn small" autofocus>关闭</button></div></form>
+  <p class="comparison-stem">${esc(displayText(q.stem))}</p>${q.options.length?`<ol type="A">${q.options.map(o=>`<li>${esc(displayText(o))}</li>`).join('')}</ol>`:''}
+  ${comparisonAnswer(q)}${why?`<p><b>原题解析</b>　${esc(why)}</p>`:''}`;
+ document.body.append(dialog);
+ dialog.addEventListener('close',()=>{dialog.remove();button.focus({preventScroll:true})},{once:true});
+ dialog.showModal();
+}
+function restoreComparisonPanel(frame){
+ if(!frame.comparison)return;
+ const panel=$(`.forming-comparisons[data-source-id="${frame.comparison.source}"]`);
+ if(!panel)return;
+ panel.open=true;
+ panel.querySelector(`[data-bank-id="${frame.comparison.bank}"][data-question-id="${frame.comparison.target}"] .comparison-open`)?.focus({preventScroll:true});
+}
 
 function blankProgress(items){let results=items.filter(x=>x.renderType==='fill'&&(x.q.type==='fill'||x.q.bankId==='sinotruk_culture_2025_official')).map(x=>gradeItem(x,x.answer)).filter(Boolean);if(!results.length)return '';let total=results.reduce((n,r)=>n+r.totalBlanks,0),right=results.reduce((n,r)=>n+r.correctBlanks,0);return `<div class="notice"><b>企业文化逐空成绩：${right}/${total}空 · ${Math.round(right/total*100)}%</b><p>每空1分，多空题保留部分分；上方分数为整题全对率，错题本按整题是否全对记录。</p></div>`}
-function renderStructuredExplanation(q,ex,correct,hideAnswer){const a=ex.analysis,pending=a.status!=='ready',judge=q.type==='judge';return `<div class="explanation structured-explanation">${pending?'<div class="notice danger-notice"><b>待核验 · 按原题答案判分</b><p>下方保留原题参考答案与资料缺口，不作为已经确认的标准结论。</p></div>':''}${pending?conflictComparison(q):''}${hideAnswer?'':`<div class="answer-box"><b>${pending?'原题资料对照':correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>${pending?'原题参考答案':'正确答案'}：${esc(ex.answers.join('；'))}</div></div>`}<h3>考点</h3><div class="analysis-block">${esc(a.topic)}</div><h3>${judge?(q.answers[0]==='对'?'为什么对':'错在哪里'):'选择依据'}</h3><div class="analysis-block">${esc(a.why)}</div>${renderFormingComparisons(q)}${judge&&ex.correction?`<h3>${pending?'改写建议与待核验内容':'正确表述'}</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!judge?`<h3>逐项辨析</h3><ul class="option-analysis analysis-block">${ex.opts.map(x=>`<li class="${pending?'source-uncertain':x.ok?'should-select':'should-skip'}"><b>${pending?(x.ok?'原题标注：选中':'原题标注：未选'):(x.ok?'本题应选':'本题不选')} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul>`:''}${renderLibraryConnections(q)}${sourceLinks(q)}${a.sourceKind==='official_document'?`<details class="source-note"><summary>正式题库来源与口径</summary><p>来源：${esc(a.sourceDocument)} · ${esc(q.originalLabel)} · 原文段落P${q.sourceParagraphs[0]}起。解析核对于${esc(a.reviewedAt)}。历史数量、相对时间和会议事项按所供2025题库口径理解。</p></details>`:''}${a.sourceKind==='original_bank'?`<details class="source-note"><summary>解析依据与适用范围</summary><p>依据：原题第${esc((a.sourcePages||[]).join('、'))}页及题库答案；解析整理于${esc(a.reviewedAt)}。厂内制度与参数仅按原题口径，现行版本未另获确认。${q.sourceNote?esc(q.sourceNote):''}</p></details>`:''}</div>`}
+function renderStructuredExplanation(q,ex,correct,hideAnswer){const a=ex.analysis,pending=a.status!=='ready',judge=q.type==='judge';return `<div class="explanation structured-explanation">${pending?'<div class="notice danger-notice"><b>待核验 · 按原题答案判分</b><p>下方保留原题参考答案与资料缺口，不作为已经确认的标准结论。</p></div>':''}${pending?conflictComparison(q):''}${hideAnswer?'':`<div class="answer-box"><b>${pending?'原题资料对照':correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>${pending?'原题参考答案':'正确答案'}：${esc(ex.answers.join('；'))}</div></div>`}<h3>考点</h3><div class="analysis-block">${esc(a.topic)}</div><h3>${judge?(q.answers[0]==='对'?'为什么对':'错在哪里'):'选择依据'}</h3><div class="analysis-block">${esc(a.why)}</div>${judge&&ex.correction?`<h3>${pending?'改写建议与待核验内容':'正确表述'}</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!judge?`<h3>逐项辨析</h3><ul class="option-analysis analysis-block">${ex.opts.map(x=>`<li class="${pending?'source-uncertain':x.ok?'should-select':'should-skip'}"><b>${pending?(x.ok?'原题标注：选中':'原题标注：未选'):(x.ok?'本题应选':'本题不选')} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul>`:''}${renderRelatedQuestions(q)}${sourceLinks(q)}${a.sourceKind==='official_document'?`<details class="source-note"><summary>正式题库来源与口径</summary><p>来源：${esc(a.sourceDocument)} · ${esc(q.originalLabel)} · 原文段落P${q.sourceParagraphs[0]}起。解析核对于${esc(a.reviewedAt)}。历史数量、相对时间和会议事项按所供2025题库口径理解。</p></details>`:''}${a.sourceKind==='original_bank'?`<details class="source-note"><summary>解析依据与适用范围</summary><p>依据：原题第${esc((a.sourcePages||[]).join('、'))}页及题库答案；解析整理于${esc(a.reviewedAt)}。厂内制度与参数仅按原题口径，现行版本未另获确认。${q.sourceNote?esc(q.sourceNote):''}</p></details>`:''}</div>`}
 function renderExplanation(q,ex,correct,hideAnswer=false){
  if(q.archivedEdition){
   const current=ALL_Q.find(row=>row.id===q.id);
   return `<div class="explanation"><p>本场旧题答案：${esc(q.answers.join('、'))}</p><h3>新版${typeName(current.type)} · ${esc(current.analysis.topic)}</h3><p>${esc(current.stem)}</p><p>新版参考答案：${esc(current.answers.join('、'))}</p><p>${esc(current.analysis.why)}</p></div>`;
  }
- if(ex.analysis)return renderStructuredExplanation(q,ex,correct,hideAnswer);let isJudge=q.type==='judge'&&ex.renderType!=='fill',reasonTitle=ex.renderType==='fill'?'为什么这样填':isJudge?(q.answers[0]==='错'?'为什么判错':'为什么判对'):'为什么这样选';return `<div class="explanation">${hideAnswer?'':`<div class="answer-box"><b>${correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>正确答案：${esc(ex.answers.join('；'))}</div></div>`}<h3>${reasonTitle}</h3><div class="analysis-block">${esc(ex.summary)}</div>${ex.correction?`<h3>错在哪里，应该怎样改</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!isJudge&&ex.renderType!=='fill'?`<h3>每个选项为什么选或不选</h3><div class="analysis-block"><ul class="option-analysis">${ex.opts.map(x=>`<li class="${x.ok?'should-select':'should-skip'}"><b>${x.ok?'应选':'不选'} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul></div>`:''}${ex.know.map(k=>`<h3>${esc(k.title)} · 知识补充</h3><div class="analysis-block">${esc(k.text)}</div>`).join('')}${ex.memory&&!/先独立作答|先.*核对答案/.test(ex.memory)?`<h3>记忆建议</h3><div class="analysis-block">${esc(ex.memory)}</div>`:''}${renderLibraryConnections(q)}${sourceLinks(q)}<div class="source-note">解析用于说明判断依据；公司内部制度、数值和具体作业要求以原题及现场最新版标准为准。${q.sourceNote?' '+esc(q.sourceNote):''}</div></div>`}
+ if(ex.analysis)return renderStructuredExplanation(q,ex,correct,hideAnswer);let isJudge=q.type==='judge'&&ex.renderType!=='fill',reasonTitle=ex.renderType==='fill'?'为什么这样填':isJudge?(q.answers[0]==='错'?'为什么判错':'为什么判对'):'为什么这样选';return `<div class="explanation">${hideAnswer?'':`<div class="answer-box"><b>${correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>正确答案：${esc(ex.answers.join('；'))}</div></div>`}<h3>${reasonTitle}</h3><div class="analysis-block">${esc(ex.summary)}</div>${ex.correction?`<h3>错在哪里，应该怎样改</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!isJudge&&ex.renderType!=='fill'?`<h3>每个选项为什么选或不选</h3><div class="analysis-block"><ul class="option-analysis">${ex.opts.map(x=>`<li class="${x.ok?'should-select':'should-skip'}"><b>${x.ok?'应选':'不选'} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul></div>`:''}${ex.know.map(k=>`<h3>${esc(k.title)} · 知识补充</h3><div class="analysis-block">${esc(k.text)}</div>`).join('')}${ex.memory&&!/先独立作答|先.*核对答案/.test(ex.memory)?`<h3>记忆建议</h3><div class="analysis-block">${esc(ex.memory)}</div>`:''}${renderRelatedQuestions(q)}${sourceLinks(q)}<div class="source-note">解析用于说明判断依据；公司内部制度、数值和具体作业要求以原题及现场最新版标准为准。${q.sourceNote?' '+esc(q.sourceNote):''}</div></div>`}
 function desktopPageTurnMarkup(){return `<nav class="desktop-page-turns" aria-label="页边翻题"><button class="page-turn previous" aria-label="左侧翻到上一题" onclick="desktopPageTurn(-1)" ${current===0?'disabled':''}><span aria-hidden="true">‹</span>上一题</button><button class="page-turn next" aria-label="右侧翻到下一题" onclick="desktopPageTurn(1)" ${current===session.items.length-1?'disabled':''}><span aria-hidden="true">›</span>下一题</button></nav>`}
 function desktopPageTurn(direction){if(view!=='question'||!session||![-1,1].includes(direction)||document.querySelector('dialog[open],.modal:not(.hidden)')||document.body.classList.contains('sheet-open'))return;const target=current+direction;if(target>=0&&target<session.items.length)switchQuestion(target)}
 function prevQ(){if(current>0)switchQuestion(current-1)}
@@ -1379,7 +1437,7 @@ function gradedCard(item,i,key){
 function loadPaperExplanation(detail){
  if(view!=='gradedPaper'||detail.dataset.loaded)return;
  const item=session?.items[Number(detail.dataset.index)];if(!item)return;
- if(item.paperNote){detail.lastElementChild.innerHTML=snapshotExplanation(item,item.paperNote)+renderFormingComparisons(item.q);detail.dataset.loaded='1';return}
+ if(item.paperNote){detail.lastElementChild.innerHTML=snapshotExplanation(item,item.paperNote)+renderRelatedQuestions(item.q,true);detail.dataset.loaded='1';return}
  const ex=explain(item.q,item.renderType,item.fillLevel,item.fillVariantKey);
  ex.answers=itemAnswers(item);
  if(item.renderType==='fill'&&item.presentationSnapshot?.why)ex.summary=item.presentationSnapshot.why;
@@ -1409,7 +1467,10 @@ function returnFromGradedPaper(){
  const frame=gradedReturn||{kind:'session',session,current,view:'result',y:0};
  gradedReturn=null;restoreResultFrame(frame);
 }
-function reviewOne(id){let origin=readCrossBankSearchOrigin()||capturePracticeFrame(),q=ALL_Q.find(q=>q.id===Number(id));if(!q)return toast('未找到题目');if(BANK_RUNTIME&&!BANK_RUNTIME.isVisible(q)){if(origin.kind==='search')localStorage.setItem('shenrenliu_search_return_v1',JSON.stringify(origin));return BANK_RUNTIME.applySelection([q.bankId],{studyQuestion:q.sourceQuestionId,...(origin.kind==='search'?{returnSearch:'1'}:{})})}startStudySession(view==='search'?searchResultQuestions():[q],view==='search'?'搜索结果练习':'单题练习');current=Math.max(0,session.items.findIndex(x=>x.q.id===q.id));session.parentFrame=origin;renderQuestion()}
+function reviewOne(id,relatedButton){let q=questionIndex.get(Number(id));if(!q)return toast('未找到题目');
+ let origin=relatedButton?capturePracticeFrame(relatedButton):readCrossBankSearchOrigin()||capturePracticeFrame();
+ if(relatedButton)origin.comparison={source:Number(relatedButton.closest('.forming-comparisons').dataset.sourceId),bank:q.bankId||'hos_2026',target:q.sourceQuestionId||q.id};
+ if(BANK_RUNTIME&&!BANK_RUNTIME.isVisible(q)){if(origin.kind==='search')localStorage.setItem('shenrenliu_search_return_v1',JSON.stringify(origin));return BANK_RUNTIME.applySelection([q.bankId],{studyQuestion:q.sourceQuestionId,...(origin.kind==='search'?{returnSearch:'1'}:{})})}startStudySession(view==='search'?searchResultQuestions():[q],view==='search'?'搜索结果练习':'单题练习');current=Math.max(0,session.items.findIndex(x=>x.q.id===q.id));session.parentFrame=origin;renderQuestion()}
 
 function startPaperFromRecord(rec,title){if(rec?.paperDamaged||!rec?.ids?.length||new Set(rec.ids.map(Number)).size!==rec.ids.length||rec.ids.some(id=>!VALID_IDS.has(Number(id))))return toast('该历史试卷数据损坏，无法重做');let items=historyReviewRecords(rec).map(restoredReviewItem).filter(Boolean);if(items.some(i=>i.renderType!=='fill'&&!objectiveReady(i.q)))return toast('历史记录含待核验原题，可复盘查看，暂不重新考试');session={kind:'exam',mode:'redo',title:title||`重做：${rec.mode||'历史试卷'}`,strict:false,started:Date.now(),finished:false,rotationRecorded:true,paperId:makePaperId(),items};current=0;initExamTimer();saveSession();renderQuestion()}
 function redoCurrentPaper(){let rec={mode:session.title,paperId:session.paperId,presentationSnapshots:session.items.map(capturePresentation),userAnswers:session.items.map(x=>x.answer),ids:session.items.map(x=>x.q.id),renderTypes:session.items.map(x=>x.renderType),fillLevels:session.items.map(x=>x.fillLevel||'standard'),fillVariantKeys:session.items.map(x=>x.fillVariantKey||''),optionOrders:session.items.map(x=>[...(x.optionOrder||x.q.options)])};startPaperFromRecord(rec)}
@@ -1521,9 +1582,9 @@ function returnToPracticeSource(next=false){
  if(frame.kind==='session'){
   session=frame.session;current=frame.current;
   if(frame.view==='result'){restoreResultFrame(frame);return}
-  if(frame.view==='gradedPaper'){renderGradedPaper(frame);return}
+  if(frame.view==='gradedPaper'){renderGradedPaper(frame);restoreComparisonPanel(frame);return}
   if(next&&current<session.items.length-1)current++;
-  resumePracticeTimer();renderQuestion(next?'question':'preserve');persistPractice();
+  resumePracticeTimer();renderQuestion(next?'question':'preserve');if(!next)restoreComparisonPanel(frame);persistPractice();
  }else{session=null;current=0;if(['search','history'].includes(frame.kind)&&BANK_RUNTIME&&frame.bankIds?.length&&frame.bankIds.slice().sort().join('|')!==BANK_RUNTIME.scopeBankIds().slice().sort().join('|')){localStorage.setItem(frame.kind==='search'?'shenrenliu_search_return_v1':'shenrenliu_learning_return_v1',JSON.stringify(frame));return BANK_RUNTIME.applySelection(frame.bankIds,frame.kind==='search'?{restoreSearch:'1'}:{restoreLearning:'1'})}if(frame.kind==='search'){renderSearch();$('#searchInput').value=frame.query;$('#searchType').value=frame.type;$('#searchScope').value=frame.scope;$('#searchMode').value=frame.mode;doSearch(frame.query,frame.page||0)}else if(frame.kind==='formingSetup'){formingExam(false);$('#realExamRule').value=frame.strict?'strict':'normal';if($('#formingReviewList'))$('#formingReviewList').open=!!frame.expanded}else if(frame.kind==='statusDetail')openStatusDetail(frame.key,frame.page);else if(frame.kind==='map')renderMasteryMap(frame.filter);else if(frame.kind==='history')renderHistory(frame.scope);else if(frame.kind==='review')renderReviewList();else if(frame.kind==='wrongBook')renderWrongBook();else if(frame.kind==='favorites')renderFavoriteBook();else renderHome()}
  if(!next)requestAnimationFrame(()=>window.scrollTo({top:frame.y||0,behavior:'instant'}));
 }
@@ -1859,7 +1920,7 @@ window.addEventListener('pagehide',()=>{saveReadingPlace();if(isActiveExam()){if
 window.EXPERIENCE_CORE={textDifference,responseStatus,examCompletion,legacyCleanupCandidates,decodePracticeSession,representativePracticePick};
 Object.assign(window,{drawLuluOrangeNote,checkSiteUpdate,prepareRequiredPwaUpdate,updateInstallUI,updatePwaNotice,applyPwaUpdate,confirmExamSubmit,cancelExamSubmit,canReloadForPwaUpdate:()=>!isActiveExam(),deferPwaUpdate:()=>{saveSession();toast('请交卷后再更新网站')},toastPwaInstalled:()=>toast('神人刘题库已安装到桌面'),closeInstallGuide,copyInstallUrl,closeEasterEgg,renderEggAtlas,returnFromEggAtlas,__V223_TEST__:{detectMobilePlatform,scoreEggId,sanitizeEggState,installChecks,eggCatalog:EGG_CATALOG,textPools:EGG_TEXT_POOLS,pickEggCopy,consolidateEggCandidates,eligibleTitle,showEasterEgg,getStore:()=>structuredClone(S)}});
 function exportUnsavedData(){flushExamTimer();if(session&&session.kind!=='exam')rememberActivity('practice',{version:1,time:Date.now(),current,session:encodePracticeSession(session)});BANK_RUNTIME?.exportEmergency()}
-Object.assign(window,{changeSheetGroup,navigateBack,openStatusDetail,manageSessionPlan,editPaper,deletePaper,setBatchCount,choosePracticeCount,collectionOptions,launchCollection,toggleDesktopSheet,switchHistoryScope,backToPaperList,openExamHistory,reopenExamPaper,returnFromGradedPaper,redoWrongPaper,loadPaperExplanation,markGuessedAnswer,togglePlanOptions,desktopPageTurn,retryLocalSave:saveCurrentProgress,exportUnsavedData,openBugFeedback,openPersonalReviewFromFeedback,turnSearchPage,ratePlanRecall,requestPendingPractice,requestTagStudy,pauseAndSave,resumeSavedActivity,discardSavedActivity,rememberSheetPosition,locateCurrentSheetQuestion,confirmPracticeScope,cancelPracticeScope,requestStudyStart,requestPracticeBatch,requestTodayReview,requestSpecialRecite,requestFillStart,requestFavoriteStart,requestWrongStart,requestWeakFill,requestReviewStart,setCollectionBank,setAllCollectionBanks,selectContentTopic,openContentTopicPicker,pausePractice,resumePractice,returnToPracticeSource,finishPracticeHome,closeEasterEgg,previewLegacyCleanup,applyLegacyCleanup,undoLegacyCleanup,retryIncorrectBlanks,setSearchMode,clearSearchFilters,jumpSourcePage,zoomSource,renderPracticeSetup,startPracticeBatch,startPendingPractice,setUnderstanding,blankEnter,openReviewNote,saveReviewNote,removeReviewNote,nextOpenQuestion,rememberQuestionPreferences,setThinkBeforeSelect,revealStudyOptions,setStudyScope,startWeakFill,renderOpenStudy,renderOpenQuestion,setOpenAnswer,submitOpenAnswer,rateOpenAnswer,retryOpenAnswer,setBlankAnswer,openLuluRoom,openLuluPage,rememberModesOpen,setReciteAnswerMode,revealReciteAnswer,renderFavoriteBook,startFavoriteStudy,renderCollectionExamSetup,beginCollectionExam,showInstallGuide,openTransfer,closeTransfer,generateTransferCode,copyTransferCode,previewTransferCode,resetTransferPreview,resetTransferOutput,describeTransferMode,applyTransferCode,undoTransferCode,downloadTransferBackup,chooseTransferFile,setReviewMode,reviewCurrentQuestion,reviewHistoryPaper,navHome,startStudy,startTodayReview,startBalancedReview,startTagStudy,renderFillStudySetup,startFillStudy,renderSpecialSetup,startSpecialRecite,beginSpecialExam,openCollection,renderWrongBook,startWrongCategory,renderReviewList,startReviewStudy,toggleReviewFlag,clearReviewFlag,exportReviewReport,reviewReportText,getSourcePages,confirmDiscardSession,cancelDiscardSession,renderExamSetup,refreshExamCounts,beginExam,renderRealExamSetup,beginRealExam,startSprint,resumeLastSession,discardLastSession,chooseOption,setAnswer,checkStudy,showExplanation,showAnswer,setConfidence,prevQ,nextQ,jumpQ,toggleAnswerPanel,toggleFav,setMastery,submitExam,retryWrongCurrent,retrySlowCurrent,reviewCurrentSession,reviewOne,redoCurrentPaper,redoHistoryPaper,reviewSlowCurrent:reviewHistorySlow,reviewHistorySlow,renderSearch,doSearch,renderHistory,renderMasteryMap,openQuestionSource,openSource,closeSource,sourcePrev,sourceNext,openSettings,openShortcutSettings,markShortcutsCustomized,restoreDefaultShortcuts,saveSettings,resetData,exportData,dismissBackupReminder,importData,shareSite,installApp,$,__V22_TEST__:{getStore:()=>structuredClone(S),getSession:()=>session,duplicateGroups:DUPLICATE_GROUPS,coveragePick:(pool,n,blocked,balanced)=>coveragePick(pool,n,blocked,balanced),sprintPriority,sprintQuestions,backupReminder,normalizeShortcuts,shortcutCatalog:SHORTCUTS,migrationKey:QUICK_ENTRY_MIGRATION_KEY,recordExamRotation,stableOptionOrder,wrongCategory,flush:()=>{flushExamTimer();saveStore()}}});
+Object.assign(window,{changeSheetGroup,navigateBack,openComparisonQuestion,openStatusDetail,manageSessionPlan,editPaper,deletePaper,setBatchCount,choosePracticeCount,collectionOptions,launchCollection,toggleDesktopSheet,switchHistoryScope,backToPaperList,openExamHistory,reopenExamPaper,returnFromGradedPaper,redoWrongPaper,loadPaperExplanation,markGuessedAnswer,togglePlanOptions,desktopPageTurn,retryLocalSave:saveCurrentProgress,exportUnsavedData,openBugFeedback,openPersonalReviewFromFeedback,turnSearchPage,ratePlanRecall,requestPendingPractice,requestTagStudy,pauseAndSave,resumeSavedActivity,discardSavedActivity,rememberSheetPosition,locateCurrentSheetQuestion,confirmPracticeScope,cancelPracticeScope,requestStudyStart,requestPracticeBatch,requestTodayReview,requestSpecialRecite,requestFillStart,requestFavoriteStart,requestWrongStart,requestWeakFill,requestReviewStart,setCollectionBank,setAllCollectionBanks,selectContentTopic,openContentTopicPicker,pausePractice,resumePractice,returnToPracticeSource,finishPracticeHome,closeEasterEgg,previewLegacyCleanup,applyLegacyCleanup,undoLegacyCleanup,retryIncorrectBlanks,setSearchMode,clearSearchFilters,jumpSourcePage,zoomSource,renderPracticeSetup,startPracticeBatch,startPendingPractice,setUnderstanding,blankEnter,openReviewNote,saveReviewNote,removeReviewNote,nextOpenQuestion,rememberQuestionPreferences,setThinkBeforeSelect,revealStudyOptions,setStudyScope,startWeakFill,renderOpenStudy,renderOpenQuestion,setOpenAnswer,submitOpenAnswer,rateOpenAnswer,retryOpenAnswer,setBlankAnswer,openLuluRoom,openLuluPage,rememberModesOpen,setReciteAnswerMode,revealReciteAnswer,renderFavoriteBook,startFavoriteStudy,renderCollectionExamSetup,beginCollectionExam,showInstallGuide,openTransfer,closeTransfer,generateTransferCode,copyTransferCode,previewTransferCode,resetTransferPreview,resetTransferOutput,describeTransferMode,applyTransferCode,undoTransferCode,downloadTransferBackup,chooseTransferFile,setReviewMode,reviewCurrentQuestion,reviewHistoryPaper,navHome,startStudy,startTodayReview,startBalancedReview,startTagStudy,renderFillStudySetup,startFillStudy,renderSpecialSetup,startSpecialRecite,beginSpecialExam,openCollection,renderWrongBook,startWrongCategory,renderReviewList,startReviewStudy,toggleReviewFlag,clearReviewFlag,exportReviewReport,reviewReportText,getSourcePages,confirmDiscardSession,cancelDiscardSession,renderExamSetup,refreshExamCounts,beginExam,renderRealExamSetup,beginRealExam,startSprint,resumeLastSession,discardLastSession,chooseOption,setAnswer,checkStudy,showExplanation,showAnswer,setConfidence,prevQ,nextQ,jumpQ,toggleAnswerPanel,toggleFav,setMastery,submitExam,retryWrongCurrent,retrySlowCurrent,reviewCurrentSession,reviewOne,redoCurrentPaper,redoHistoryPaper,reviewSlowCurrent:reviewHistorySlow,reviewHistorySlow,renderSearch,doSearch,renderHistory,renderMasteryMap,openQuestionSource,openSource,closeSource,sourcePrev,sourceNext,openSettings,openShortcutSettings,markShortcutsCustomized,restoreDefaultShortcuts,saveSettings,resetData,exportData,dismissBackupReminder,importData,shareSite,installApp,$,__V22_TEST__:{getStore:()=>structuredClone(S),getSession:()=>session,duplicateGroups:DUPLICATE_GROUPS,coveragePick:(pool,n,blocked,balanced)=>coveragePick(pool,n,blocked,balanced),sprintPriority,sprintQuestions,backupReminder,normalizeShortcuts,shortcutCatalog:SHORTCUTS,migrationKey:QUICK_ENTRY_MIGRATION_KEY,recordExamRotation,stableOptionOrder,wrongCategory,flush:()=>{flushExamTimer();saveStore()}}});
 window.matchMedia?.('(max-width:600px)')?.addEventListener?.('change',()=>toggleAnswerPanel(false));
 document.addEventListener('keydown',event=>{
  const panel=$('#answerPanel');if(!panel?.classList.contains('open')||!window.matchMedia('(max-width:600px)').matches)return;

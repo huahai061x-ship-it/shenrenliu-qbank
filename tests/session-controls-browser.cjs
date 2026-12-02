@@ -17,7 +17,7 @@ async function run(browser,width,bank){
   const back=async()=>{await page.evaluate(()=>history.back());};
   await page.locator('.topbar button').filter({hasText:'设置'}).click();await page.waitForTimeout(60);await back();
   await page.waitForFunction(()=>document.querySelector('#settingsModal').classList.contains('hidden'));
-  await page.locator('#luluHomeButton').click();await main.getByRole('button',{name:'进入'}).first().click();await back();
+  await page.locator('#luluRoomButton').click();await main.getByRole('button',{name:'进入'}).first().click();await back();
   await page.getByRole('heading',{name:'噜噜的学习小屋'}).waitFor();await back();await page.locator('.plan-express').waitFor();
   const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const modes=page.locator('.more-modes');

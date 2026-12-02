@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
 const root = path.resolve(process.env.PAIRED_TEST_ROOT || 'dist');
@@ -13,9 +14,10 @@ const quietHour = '2026-12-02T02:00:00Z';
 const lunch = '2026-12-02T03:45:00Z';
 const actions = ['dip', 'leaf', 'shake', 'tilt'];
 
-async function home(browser, { mobile = false, time = quietHour } = {}) {
+async function home(browser, { mobile = false, time = quietHour, width = mobile ? 390 : 1366, scale = 1, entry = '/' } = {}) {
   const page = await browser.newPage({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 850 },
+    viewport: { width, height: mobile ? 844 : 850 },
+    deviceScaleFactor: scale,
     isMobile: mobile,
     hasTouch: mobile,
     serviceWorkers: 'block'
@@ -31,7 +33,14 @@ async function home(browser, { mobile = false, time = quietHour } = {}) {
     try { await route.fulfill({ path: file }); }
     catch { await route.fulfill({ status: 404, body: '' }); }
   });
-  await page.goto(origin + '/?banks=forming_forging_2026');
+  const target = new URL(entry, origin);
+  target.searchParams.set('banks', 'forming_forging_2026');
+  const entryResponse = await page.goto(target.href);
+  if (entry !== '/') {
+    assert.equal(await page.locator('base[data-release-root]').evaluate(base => base.href), origin + '/');
+    // The release document deliberately canonicalizes the address bar to the site root.
+    assert.equal(new URL(entryResponse.url()).pathname, target.pathname);
+  }
   await page.locator(playButton).waitFor();
   await page.locator(scene + '[data-live]').waitFor({ state: 'attached' });
   return page;
@@ -120,21 +129,17 @@ async function touchControls(browser) {
     const cdp = await page.context().newCDPSession(page);
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
 
-    await touch('touchStart', [point]);
-    await page.locator(scene + '[data-pressed]').waitFor({ state: 'attached' });
-    await action(page);
-    await touch('touchEnd', []);
-    await settled(page);
-    assert.equal(await page.locator(homeButton).count(), 1, '长按后抬手应留在首页');
-    assert.equal(await page.locator(scene + '[data-pressed]').count(), 0);
-
-    // Observe the entire gesture, including potential timer callbacks after cancellation.
+    // A long press or drag tracks the fingertip and must not run the four play-button actions.
     await page.evaluate(selector => {
       window.luluActionStarts = [];
       new MutationObserver(records => {
         for (const record of records) if (record.oldValue === null) window.luluActionStarts.push(record.type);
       }).observe(document.querySelector(selector), { attributes: true, attributeFilter: ['data-action'], attributeOldValue: true });
     }, scene);
+    await touch('touchStart', [point]);
+    await page.waitForTimeout(700);
+    await touch('touchEnd', []);
+    assert.equal(await page.locator(homeButton).count(), 1, '长按后抬手应留在首页');
     await touch('touchStart', [point]);
     await touch('touchCancel', []);
     await touch('touchStart', [point]);
@@ -150,11 +155,159 @@ async function touchControls(browser) {
   } finally { await page.close(); }
 }
 
+// The original 512×512 illustration places the pupil centres at (166,241) and
+// (329,241). Measure dark pigment in each fixed eye socket in a browser screenshot.
+// A solid patch on the bridge of the nose is a control for movement of the whole face.
+async function pupilPixels(page, width, label) {
+  const png = await page.locator(scene).screenshot();
+  const measured = await page.evaluate(async ({ png, keepImage }) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, image.width, image.height).data;
+    const scale = image.width / 512;
+    const pupils = [166, 329].map(xOrigin => {
+      let weight = 0, sumX = 0, sumY = 0;
+      for (let y = Math.ceil(218 * scale); y < 266 * scale; y++) {
+        for (let x = Math.ceil((xOrigin - 37) * scale); x < (xOrigin + 37) * scale; x++) {
+          const i = 4 * (y * image.width + x);
+          const dark = Math.max(0, 70 - Math.max(data[i], data[i + 1], data[i + 2]));
+          weight += dark;
+          sumX += (x + 0.5) * dark;
+          sumY += (y + 0.5) * dark;
+        }
+      }
+      return { x: sumX / weight / scale, y: sumY / weight / scale, weight: weight / (scale * scale) };
+    });
+    const bridge = [];
+    for (let y = 216; y < 258; y += 6) {
+      for (let x = 219; x < 273; x += 6) {
+        const i = 4 * (Math.round(y * scale) * image.width + Math.round(x * scale));
+        bridge.push(data[i], data[i + 1], data[i + 2]);
+      }
+    }
+    let crop;
+    if (keepImage) {
+      const strip = document.createElement('canvas');
+      strip.width = Math.round(302 * scale);
+      strip.height = Math.round(79 * scale);
+      strip.getContext('2d').drawImage(image, Math.round(101 * scale), Math.round(204 * scale),
+        strip.width, strip.height, 0, 0, strip.width, strip.height);
+      crop = strip.toDataURL('image/png').split(',')[1];
+    }
+    return { pupils, bridge, crop };
+  }, { png: png.toString('base64'), keepImage: !!process.env.LULU_GAZE_SCREENSHOTS });
+  assert(measured.pupils.every(p => p.weight > 3000), '两眼应当在实图中有清晰可测的瞳孔');
+  if (measured.crop) {
+    const dir = process.env.LULU_GAZE_SCREENSHOTS;
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, width + '-' + label + '.png'), Buffer.from(measured.crop, 'base64'));
+  }
+  return measured;
+}
+
+async function directionalGaze(browser, width, mobile, entry = '/') {
+  const page = await home(browser, { width, mobile, scale: 2, entry });
+  const frameLabel = entry === '/' ? width : 'release-' + width;
+  try {
+    // Hold blink, button press brightness and idle head tilt still between exposures. Pointer input,
+    // eye artwork, pupil transforms, and eye masking remain the real site code.
+    await page.addStyleTag({ content:
+      '#luluHomeButton{filter:none!important}' +
+      '#luluHomeButton :is(.lulu-head,.lulu-look,.lulu-nod){animation:none!important;transition:none!important;transform:none!important}' +
+      '#luluHomeButton .lulu-eyes > span:not(.lulu-gaze):not(.lulu-iris){animation:none!important}'
+    });
+    const portrait = page.locator(scene);
+    await portrait.scrollIntoViewIfNeeded();
+    const rect = await portrait.boundingBox();
+    const point = (x, y) => ({ x: rect.x + x * rect.width / 512, y: rect.y + y * rect.height / 512 });
+    const cdp = mobile && await page.context().newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    await page.evaluate(() => { window.testPointerTypes = []; document.querySelector('#luluHomeButton')
+      .addEventListener('pointercancel', e => window.testPointerTypes.push(e.type)); });
+    const center = point(247, 241);
+    if (mobile) await touch('touchStart', [center]);
+    else await page.mouse.move(center.x, center.y);
+    const pictures = {};
+    for (const [label, x, y] of [
+      ['center', 247, 241], ['left', 20, 241], ['half-right', 339, 241], ['right', 492, 241],
+      ['up', 247, 18], ['down', 247, 488], ['diagonal', 465, 465]
+    ]) {
+      const pos = point(x, y);
+      if (mobile) await touch('touchMove', [pos]);
+      else await page.mouse.move(pos.x, pos.y);
+      await page.waitForTimeout(180);
+      const gaze = await portrait.getAttribute('data-gaze');
+      assert(label === 'center' ? ['center', 'active'].includes(gaze) : gaze === 'active', '指针移动期间双眼应持续追视：' + label);
+      pictures[label] = await pupilPixels(page, frameLabel, label);
+    }
+    const original = pictures.center;
+    for (const [label, shot] of Object.entries(pictures)) {
+      const colourChange = original.bridge.reduce((sum, v, i) => sum + Math.abs(v - shot.bridge[i]), 0) / original.bridge.length;
+      assert(colourChange < 2, '鼻梁颜色变化过大，不能把整脸位移当作眼睛转动：' + label);
+    }
+    for (let i = 0; i < 2; i++) {
+      const positions = Object.fromEntries(Object.entries(pictures).map(([key, shot]) => [key, shot.pupils[i]]));
+      const { center: c, left, right, up, down, diagonal } = positions;
+      const label = width + 'px ' + (i ? '右' : '左') + '眼 ' + JSON.stringify(positions);
+      assert(c.x - left.x > 2 && right.x - c.x > 2, '瞳孔应向两侧转动 ' + label);
+      assert(positions['half-right'].x > c.x + 1 && right.x > positions['half-right'].x + 1,
+        '眼睛要按指针距离转动，半程和边缘位置应有区别 ' + label);
+      assert(c.y - up.y > 1.4 && down.y - c.y > 1.4, '瞳孔应向上、向下转动 ' + label);
+      assert(diagonal.x - c.x > 1.5 && diagonal.y - c.y > 1, '瞳孔应能斜向转动 ' + label);
+    }
+    assert.deepEqual(await page.evaluate(() => window.testPointerTypes), [], '头像区内上下/斜向拖动不能被页面原生滚动取消');
+    if (mobile) await touch('touchEnd', []);
+    else await page.mouse.move(rect.x - 8, rect.y - 10);
+    await page.waitForTimeout(230);
+    assert.equal(await portrait.getAttribute('data-gaze'), null);
+    const reset = await pupilPixels(page, frameLabel, 'released');
+    assert.equal(await page.locator(homeButton).count(), 1, '拖动后抬手不能进屋');
+    for (let i = 0; i < 2; i++) {
+      const c = original.pupils[i], end = reset.pupils[i];
+      assert(Math.abs(c.x - end.x) < 2 && Math.abs(c.y - end.y) < 2, '松手/离开后两眼均回中');
+    }
+    if (mobile) {
+      const down = point(465, 465);
+      await touch('touchStart', [center]);
+      await touch('touchMove', [down]);
+      await touch('touchCancel', []);
+      await page.waitForTimeout(230);
+      const cancelled = await pupilPixels(page, frameLabel, 'cancelled');
+      for (let i = 0; i < 2; i++) {
+        assert(Math.abs(cancelled.pupils[i].x - reset.pupils[i].x) < 1 &&
+          Math.abs(cancelled.pupils[i].y - reset.pupils[i].y) < 1, '取消手势后眼神恢复');
+      }
+      const startScroll = await page.evaluate(() => window.scrollY);
+      const outsideX = Math.max(3, rect.x - 20);
+      await touch('touchStart', [{ x: outsideX, y: 590 }]);
+      for (const y of [570, 540, 500, 460, 415]) await touch('touchMove', [{ x: outsideX, y }]);
+      await touch('touchEnd', []);
+      await page.waitForFunction(before => window.scrollY > before + 30, startScroll);
+    }
+  } finally { await page.close(); }
+}
+
 async function motionAndVisibility(browser) {
   const page = await home(browser);
   try {
+    const portrait = page.locator(scene);
+    const rect = await portrait.boundingBox();
+    await page.mouse.move(rect.x + rect.width * 0.84, rect.y + rect.height * 0.45);
+    await page.locator(scene + '[data-gaze="active"]').waitFor({ state: 'attached' });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.locator(scene + '[data-live]').waitFor({ state: 'detached' });
+    assert.equal(await portrait.getAttribute('data-gaze'), null);
+    const staticRight = await pupilPixels(page, 1366, 'reduce-right');
+    await page.mouse.move(rect.x + rect.width * 0.08, rect.y + rect.height * 0.45);
+    await page.waitForTimeout(180);
+    const staticLeft = await pupilPixels(page, 1366, 'reduce-left');
+    assert.deepEqual(staticLeft.pupils, staticRight.pupils, '减少动态时两眼在真实屏幕像素中保持原位');
     await page.locator(playButton).click();
     await action(page);
     assert.equal(await page.locator(scene).evaluate(node =>
@@ -173,10 +326,13 @@ async function motionAndVisibility(browser) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: value ? 'hidden' : 'visible' });
       document.dispatchEvent(new Event('visibilitychange'));
     }, hidden);
+    await page.mouse.move(rect.x + rect.width * 0.84, rect.y + rect.height * 0.45);
+    await page.locator(scene + '[data-gaze="active"]').waitFor({ state: 'attached' });
     await visibility(true);
-    assert.equal(await page.locator(scene + '[data-live], ' + scene + '[data-action]').count(), 0);
+    assert.equal(await page.locator(scene + '[data-live], ' + scene + '[data-action], ' + scene + '[data-gaze]').count(), 0);
     await visibility(false);
     await page.locator(scene + '[data-live]').waitFor({ state: 'attached' });
+    assert.equal(await portrait.getAttribute('data-gaze'), null, '恢复前台时不应残留旧指针方向');
     await page.locator(playButton).press('Enter');
     await action(page);
     await settled(page);
@@ -263,9 +419,14 @@ async function pairedQuestionReward(browser) {
   try {
     await desktopControls(browser);
     await touchControls(browser);
+    for (const width of [320, 390, 430, 768, 1366]) await directionalGaze(browser, width, width < 600);
+    if (root !== path.resolve('.')) {
+      const release = JSON.parse(await fs.readFile(path.join(root, 'release.json'), 'utf8'));
+      await directionalGaze(browser, 1366, false, release.page);
+    }
     await motionAndVisibility(browser);
     await routineAndSettings(browser);
     await pairedQuestionReward(browser);
-    console.log('PASS 噜噜首页四种动作、连点、触屏长短按和取消、键盘、减少动态、隐藏恢复、日程气泡、关闭主动提醒、严格考试交卷解锁火眼辨双题及重进图鉴。');
+    console.log('PASS 五种屏宽的鼠标/触屏双眼追视像素、取消回中、头像外滚动、四种动作、连点、键盘、减少动态、隐藏恢复、日程气泡、关闭主动提醒、严格考试交卷解锁火眼辨双题及重进图鉴。');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -271,6 +271,7 @@ async function checkPracticeBurst(page) {
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN});
   try {
     const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    page.setDefaultTimeout(15000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());

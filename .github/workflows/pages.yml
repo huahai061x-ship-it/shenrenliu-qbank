@@ -115,10 +115,7 @@ jobs:
         run: node scripts/build-release.mjs
       - name: Verify release package
         run: node tests/release-package.cjs
-      - name: Test revised question banks in Chrome
-        env:
-          PLAYWRIGHT_PATH: ${{ runner.temp }}/qbank-browser/node_modules/playwright-core
-          FORMING_SCREENSHOTS: ${{ runner.temp }}/forming-screenshots
+      - name: Prepare Chrome and Chinese fonts
         run: |
           if [ -z "$(fc-list :lang=zh-cn | head -1)" ]; then
             sudo apt-get update -qq
@@ -126,13 +123,23 @@ jobs:
           fi
           fc-match sans-serif:lang=zh-cn
           npm install --prefix "$RUNNER_TEMP/qbank-browser" --no-save --no-audit --no-fund playwright-core@1.56.1
-          export CHROME_BIN="$(command -v google-chrome)"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_PATH=$RUNNER_TEMP/qbank-browser/node_modules/playwright-core" >> "$GITHUB_ENV"
+          echo "FORMING_SCREENSHOTS=$RUNNER_TEMP/forming-screenshots" >> "$GITHUB_ENV"
+      - name: Test revised question banks in Chrome
+        run: |
           node tests/forming-editions-browser.cjs
           node tests/forming-comparisons-browser.cjs
           node tests/quick-practice-browser.cjs
           node tests/status-overview-browser.cjs
-          node tests/button-feedback-browser.cjs
-          node tests/lulu-interactions-browser.cjs
+      - name: Test rapid touch and selection feedback
+        timeout-minutes: 3
+        run: node tests/button-feedback-browser.cjs
+      - name: Test Lulu gaze and interactions
+        timeout-minutes: 3
+        run: node tests/lulu-interactions-browser.cjs
+      - name: Test exam history and practice sessions
+        run: |
           node tests/exam-history-browser.cjs
           node tests/session-controls-browser.cjs
           node tests/large-practice-browser.cjs

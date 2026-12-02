@@ -148,6 +148,7 @@ async function archivedExam(page){
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+    page.setDefaultTimeout(15000);
     await page.addInitScript(()=>localStorage.setItem('shenrenliu_device_mode_v1','guest'));
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url()),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));

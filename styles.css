@@ -464,7 +464,14 @@ details[open]>.question-preferences-body,details[open]>.confidence-box{animation
 }
 .lulu-play-button:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-radius:10px}
 #luluActionStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#luluHomeButton{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#luluHomeButton{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:none}
+.lulu-gaze{position:absolute;left:23.828125%;top:40.625%;width:48.828125%;height:11.71875%;display:block;pointer-events:none;opacity:0}
+.lulu-scene[data-gaze="active"] .lulu-gaze{opacity:1}
+.lulu-scene[data-gaze="returning"] .lulu-gaze{opacity:0;transition:opacity .16s ease-out}
+@media(prefers-reduced-motion:reduce){#luluHomeButton{touch-action:manipulation}}
+.lulu-iris{transform:translate(var(--lulu-eye-x,0px),var(--lulu-eye-y,0px))}
+.lulu-scene[data-gaze="returning"] .lulu-iris{transition:transform .14s ease-out}
+
 .home-content .lulu-mascot #luluSpeech[data-user-speech]{display:block}
 @media(max-width:600px){
   .home-content .lulu-mascot #luluSpeech[data-user-speech]{top:auto;bottom:66px;z-index:2}

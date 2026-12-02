@@ -57,7 +57,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
 
   const actions=['tilt','leaf','dip','shake'];
   const descriptions={tilt:'噜噜歪了歪头。',leaf:'噜噜抖了抖头顶的叶子。',dip:'噜噜往水里泡了泡。',shake:'噜噜甩了甩水。'};
-  let actionIndex=0, actionTimer, hold, swallowTap=false, handlers;
+  let actionIndex=0, actionTimer, handlers;
   function play(){
     if(!stage?.isConnected || document.hidden || stage.hasAttribute('data-action'))return;
     const action=actions[actionIndex];
@@ -70,65 +70,140 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     if(status)status.textContent=descriptions[action]+line;
     actionTimer=setTimeout(()=>{stage?.removeAttribute('data-action');actionTimer=null},800);
   }
-  function clearHold(){
-    clearTimeout(hold?.timer);
-    hold=null;
-    stage?.removeAttribute('data-pressed');
-  }
   function clearActivity(){
-    clearHold();
+    handlers?.suspend();
     clearTimeout(actionTimer);actionTimer=null;
     stage?.removeAttribute('data-action');
     document.querySelector('#luluSpeech')?.removeAttribute('data-user-speech');
-    swallowTap=false;
   }
+  // The atlas stores the original 512px head at its top left. These contours follow the
+  // two different eyelid openings. Only the irises move; their highlights come from the art.
+  function gazeMarkup(){
+    return `<svg class="lulu-gaze" viewBox="122 208 250 60" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="lulu-eye-texture" x="0" y="0" width="784" height="702" patternUnits="userSpaceOnUse"><image width="784" height="702"/></pattern>
+        <linearGradient id="lulu-white-left" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop stop-color="#c8aa89"/><stop offset=".38" stop-color="#e3d4c7"/><stop offset=".73" stop-color="#f0e8dc"/><stop offset="1" stop-color="#faeee0"/></linearGradient>
+        <linearGradient id="lulu-white-right" x1="0" y1="0" x2=".8" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#f1e3d1"/><stop offset=".55" stop-color="#faf3e9"/><stop offset="1" stop-color="#f1e1cf"/></linearGradient>
+        <radialGradient id="lulu-iris-edge" cx=".4" cy=".45" r=".56"><stop offset=".65" stop-color="#383b22"/><stop offset=".88" stop-color="#444a2e"/><stop offset="1" stop-color="#282819"/></radialGradient>
+        <clipPath id="lulu-left-lid"><path d="M127 247C127.2 232.4 139.8 215.4 155.5 213.4C172.3 210.9 184.8 221.8 187.8 234.2C190.1 246.6 182.8 256.3 170.8 260.7C161.1 264.5 151.5 264.8 141.1 264.1C131.4 263.3 126.4 256.6 127 247Z"/></clipPath>
+        <clipPath id="lulu-right-lid"><path d="M305.6 238.5C305.1 226.1 312.5 215.6 326.2 213.5C344.4 210.9 360.5 221.7 366.4 240.3C370 254.7 365.1 263.1 356.8 264.2C344.2 265.2 334.5 264.2 324.4 260.8C312.2 256.6 306.4 250.3 305.6 238.5Z"/></clipPath>
+      </defs>
+      <path d="M123 209h69v58h-69z M302 209h69v58h-69z" fill="url(#lulu-eye-texture)"/>
+      <g clip-path="url(#lulu-left-lid)">
+        <rect x="125" y="210" width="66" height="57" fill="url(#lulu-white-left)"/>
+        <g class="lulu-iris">
+          <ellipse cx="166.8" cy="241.4" rx="22.1" ry="21.6" fill="url(#lulu-iris-edge)"/>
+          <path d="M144.9 241C145.9 229.3 154.2 220.8 165 219.9C175.3 218.6 185.6 225.4 187.2 233C189.2 245.4 182.7 254.7 174.9 258C166.1 262.4 158.2 263.6 152.3 258.8C146.4 254.8 144.3 248.8 144.9 241Z" fill="url(#lulu-eye-texture)"/>
+        </g>
+      </g>
+      <g clip-path="url(#lulu-right-lid)">
+        <rect x="304" y="210" width="66" height="57" fill="url(#lulu-white-right)"/>
+        <g class="lulu-iris">
+          <ellipse cx="328.6" cy="241.4" rx="22.5" ry="21.8" fill="url(#lulu-iris-edge)"/>
+          <path d="M306.8 237.9C307.8 228.2 313.1 221.2 321.3 220C333.6 218.3 345 225.8 349.7 237C353.5 246.7 350.3 255.4 341.1 260.4C334.6 264.1 325.8 261.6 318 257.4C310.1 253.4 306.7 246.2 306.8 237.9Z" fill="url(#lulu-eye-texture)"/>
+        </g>
+      </g>
+    </svg>`;
+  }
+
   function bindPortrait(button){
-    const listeners=[];
+    const scene=stage,gaze=scene.querySelector('.lulu-gaze'),listeners=[];
+    let contact,frame=0,returnTimer,point,swallowTap=false;
     function on(type,handler,options){
       button.addEventListener(type,handler,options);
       listeners.push(()=>button.removeEventListener(type,handler,options));
     }
+    function resetGaze(immediate=false){
+      cancelAnimationFrame(frame);frame=0;point=null;
+      if(!immediate && scene.dataset.gaze==='returning')return;
+      clearTimeout(returnTimer);
+      if(!scene.hasAttribute('data-gaze'))return;
+      gaze.style.removeProperty('--lulu-eye-x');
+      gaze.style.removeProperty('--lulu-eye-y');
+      if(immediate){
+        scene.removeAttribute('data-gaze');
+      }else{
+        scene.dataset.gaze='returning';
+        returnTimer=setTimeout(()=>scene.removeAttribute('data-gaze'),170);
+      }
+    }
+    function draw(){
+      frame=0;
+      if(!point || !scene.hasAttribute('data-live'))return;
+      const box=scene.getBoundingClientRect();
+      if(!box.width || !box.height)return;
+      if(point.x<box.left || point.x>box.right || point.y<box.top || point.y>box.bottom){resetGaze();return;}
+      const dx=((point.x-box.left)/box.width-247/512)/.37;
+      const dy=((point.y-box.top)/box.height-241/512)/.37;
+      const scale=Math.max(1,Math.hypot(dx,dy));
+      clearTimeout(returnTimer);
+      const x=(12*dx/scale).toFixed(2),y=(8*dy/scale).toFixed(2);
+      gaze.style.setProperty('--lulu-eye-x',x+'px');
+      gaze.style.setProperty('--lulu-eye-y',y+'px');
+      scene.dataset.gaze=Math.abs(x)+Math.abs(y)<.3?'center':'active';
+    }
+    function follow(event){
+      if(!scene.hasAttribute('data-live'))return;
+      point={x:event.clientX,y:event.clientY};
+      if(!frame)frame=requestAnimationFrame(draw);
+    }
+    function release(event,canceled=false){
+      if(contact && event.pointerId!==undefined && event.pointerId!==contact.id)return;
+      if(contact && (canceled || performance.now()-contact.start>=500))swallowTap=true;
+      contact=null;
+      scene.removeAttribute('data-pressed');
+      resetGaze();
+    }
     on('pointerdown',event=>{
       if(!event.isPrimary || event.button!==0)return;
-      clearHold();
       swallowTap=false;
-      if(stage.hasAttribute('data-live'))stage.dataset.pressed='';
-      if(event.pointerType!=='touch' && event.pointerType!=='pen')return;
-      hold={id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(()=>{
-        swallowTap=true;
-        play();
-      },520)};
+      if(scene.hasAttribute('data-live'))scene.dataset.pressed='';
+      if(event.pointerType==='touch'||event.pointerType==='pen'){
+        contact={id:event.pointerId,x:event.clientX,y:event.clientY,start:performance.now()};
+      }
+      follow(event);
     },{passive:true});
     on('pointermove',event=>{
-      if(!hold || event.pointerId!==hold.id)return;
-      const moved=Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10;
-      const bounds=button.getBoundingClientRect();
-      if(moved || event.clientX<bounds.left || event.clientX>=bounds.right || event.clientY<bounds.top || event.clientY>=bounds.bottom){
-        swallowTap=true;clearHold();
+      if(!event.isPrimary)return;
+      if(event.pointerType!=='mouse'){
+        if(!contact || event.pointerId!==contact.id)return;
+        if(Math.hypot(event.clientX-contact.x,event.clientY-contact.y)>8)swallowTap=true;
       }
+      follow(event);
     },{passive:true});
-    for(const type of ['pointerup','pointerleave','pointercancel','lostpointercapture','blur']){
-      on(type,event=>{
-        if(hold && event.pointerId!==undefined && hold.id!==event.pointerId)return;
-        if(hold && (type==='pointerleave'||type==='pointercancel'))swallowTap=true;
-        clearHold();
-      },{passive:true});
+    on('pointerup',event=>{
+      if(event.pointerType==='mouse')scene.removeAttribute('data-pressed');
+      else release(event);
+    },{passive:true});
+    for(const type of ['pointerleave','pointercancel','lostpointercapture','blur']){
+      on(type,event=>release(event,true),{passive:true});
     }
-    on('contextmenu',event=>{if(hold||swallowTap)event.preventDefault()});
+    on('contextmenu',event=>{if(contact||swallowTap)event.preventDefault()});
     on('click',event=>{
-      if(!swallowTap||event.detail===0)return;
+      if(!swallowTap || (!event.detail&&!event.pointerType))return;
       swallowTap=false;
       event.preventDefault();
       event.stopImmediatePropagation();
     },true);
-    return ()=>listeners.forEach(remove=>remove());
+    function suspend(){
+      if(contact)swallowTap=true;
+      contact=null;
+      scene.removeAttribute('data-pressed');
+      resetGaze(true);
+    }
+    return {suspend,dispose(){suspend();listeners.forEach(remove=>remove())}};
   }
   function update(){
     if(!stage)return;
     if(document.hidden)clearActivity();
+    const available=!document.hidden && (visible||!('IntersectionObserver' in window));
+    if(available && !handlers)handlers=bindPortrait(stage.parentElement);
+    if(!available && handlers){handlers.dispose();handlers=null;}
+    if(reduce.matches)handlers?.suspend();
     const live=visible && !document.hidden && !reduce.matches;
     stage.toggleAttribute('data-live',live && loaded);
     stage.toggleAttribute('data-layered',loaded && !reduce.matches);
+    if(live && loaded)stage.querySelector('.lulu-gaze image:not([href])')?.setAttribute('href',asset);
     if(!live || texture)return;
     texture=new Image();
     texture.onload=()=>{loaded=true;update()};
@@ -139,7 +214,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     if(!stage)return;
     observer?.disconnect();observer=null;
     clearActivity();
-    handlers?.();handlers=null;
+    handlers?.dispose();handlers=null;
     stage.removeAttribute('data-live');
     stage=null;visible=false;
     style.media='not all';
@@ -162,16 +237,23 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       stage.setAttribute('aria-hidden','true');
       stage.style.setProperty('--lulu-texture','url("'+asset+'")');
       picture.before(stage);
-      stage.innerHTML='<span class="lulu-water"></span><span class="lulu-water-back"></span><span class="lulu-figure"><span class="lulu-torso"></span><span class="lulu-look"><span class="lulu-nod"><span class="lulu-head"><span class="lulu-sprout"><span></span></span><span class="lulu-eyes"><span></span></span><span class="lulu-mouth"><span></span></span></span></span></span></span><span class="lulu-wake"></span>';
+      stage.innerHTML='<span class="lulu-water"></span><span class="lulu-water-back"></span><span class="lulu-figure"><span class="lulu-torso"></span><span class="lulu-look"><span class="lulu-nod"><span class="lulu-head"><span class="lulu-sprout"><span></span></span>'+gazeMarkup()+'<span class="lulu-eyes"><span></span></span><span class="lulu-mouth"><span></span></span></span></span></span></span><span class="lulu-wake"></span>';
+      // Pinned release pages set a base URL for assets. SVG paint servers belong to this document.
+      if(document.baseURI!==document.URL){
+        const docURL=document.URL.split('#')[0].replace(/["\\]/g,'\\$&');
+        for(const node of stage.querySelectorAll('.lulu-gaze [fill^="url(#"],.lulu-gaze [clip-path]')){
+          const attr=node.hasAttribute('clip-path')?'clip-path':'fill';
+          const fragment=node.getAttribute(attr).slice(4,-1);
+          node.setAttribute(attr,'url("'+docURL+fragment+'")');
+        }
+      }
       stage.prepend(picture);
     }
-    handlers=bindPortrait(button);
     if('IntersectionObserver' in window){
       const current=stage;
       observer=new IntersectionObserver(entries=>{
         if(current!==stage)return;
         visible=entries[entries.length-1].isIntersecting;
-        if(!visible)clearHold();
         update();
       });
       observer.observe(stage);

@@ -1269,6 +1269,8 @@ html .btn.history-entry{color:var(--hero-blue);background:var(--ice-face);border
 .home-content .lulu-mascot:has(.routine-bubble){row-gap:3px}
 .home-content .lulu-mascot:has(.routine-bubble) .routine-bubble{margin-bottom:7px}
 .lulu-touch-skin,.lulu-touch-ripple{display:none;pointer-events:none}
+/* Keep the portrait under the pointer while its individual parts respond. */
+#luluHomeButton.lulu-button:is(:hover,:active,[data-pressing]){translate:none;scale:none}
 @media(prefers-reduced-motion:no-preference){
   #luluHomeButton.lulu-button .lulu-scene .lulu-look,
   #luluHomeButton.lulu-button .lulu-scene .lulu-nod{transform:none}

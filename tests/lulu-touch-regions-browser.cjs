@@ -11,7 +11,7 @@ const regions = [
   ['nose', 248, 333], ['leaf', 303, 42], ['cap', 252, 115],
   ['left-ear', 71, 139], ['right-ear', 431, 140], ['forehead', 240, 212],
   ['left-eye',160,240], ['right-eye',333,240], ['mouth',248,397], ['chin',246,427],
-  ['body', 250, 475], ['water', 79, 492]
+  ['body', 250, 485], ['water', 79, 492]
 ];
 
 async function pointer(page, mobile) {
@@ -280,6 +280,35 @@ async function checkHat(page, input, screen) {
   await input.up();
 }
 
+async function checkPortraitHover(page) {
+  const button=page.locator('#luluHomeButton');
+  await page.mouse.move(3,3);
+  await page.waitForTimeout(180);
+  const before=await button.boundingBox();
+  await page.mouse.move(before.x+before.width/2,before.y+before.height/4);
+  await page.waitForTimeout(180);
+  const hovered=await button.boundingBox();
+  await page.mouse.down();
+  const pressed=await button.boundingBox();
+  await page.mouse.up();
+  for (const rect of [hovered,pressed]) {
+    assert(Math.abs(rect.x-before.x)<.2 && Math.abs(rect.y-before.y)<.2,
+      'the portrait must stay under the pointer during hover and press '+JSON.stringify({before,rect}));
+  }
+  await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+}
+
+async function checkLowerSeam(page,input) {
+  // At x=250 the original hood is opaque through y=471 and transparent from
+  // y=473. Sample on both sides with room for touch-coordinate rounding.
+  for (const [y,part] of [[468,'cap'],[475,'body']]) {
+    await input.down(250,y);
+    assert.equal(await page.locator(scene).getAttribute('data-touch-part'),part,'lower seam y='+y);
+    await input.up();
+    await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+  }
+}
+
 async function checkParts(page, input, screen) {
   const portrait = page.locator(scene);
   const status = page.locator('#luluActionStatus');
@@ -346,16 +375,18 @@ async function regionChecks(browser, width, mobile, entry = '/') {
   try {
     const portrait = page.locator(scene);
     await portrait.scrollIntoViewIfNeeded();
+    if (!mobile) await checkPortraitHover(page);
     const input = await pointer(page, mobile);
     // Hold ambient breathing, blinking, head tilt and global button brightness
     // constant between exposures. Cheek renderer and touch-part styles stay active.
     const fixed = await page.addStyleTag({ content: [
-      '#luluHomeButton{filter:none!important;translate:none!important;scale:1!important}',
+      '#luluHomeButton{filter:none!important}',
       '#luluHomeButton :is(.lulu-head,.lulu-look,.lulu-nod){animation:none!important;transition:none!important;transform:none!important}',
       '#luluHomeButton :is(.lulu-sprout>span,.lulu-eyes>span,.lulu-mouth>span,.lulu-torso){animation:none!important}'
     ].join('\n') });
     await checkCheek(page, input, screen, true);
     await checkCheek(page, input, screen, false);
+    await checkLowerSeam(page,input);
     if (width===390 || width===1366) await checkHat(page,input,screen);
     await fixed.evaluate(style => style.remove());
     await checkParts(page, input, screen);

@@ -56,11 +56,25 @@
     for(const edge of seam)distance=Math.max(distance,(x-edge.x)*edge.nx+(y-edge.y)*edge.ny);
     return distance;
   }
+  // Bottommost head pixel (alpha ≥ 72) at x=60,64,…,440 in the head layer;
+  // the body is painted separately behind this asymmetric lower band.
+  const hoodBottom=[
+    399,403,408,412,416,419,423,426,429,432,435,437,439,442,444,446,
+    453,455,457,458,460,461,462,463,464,465,466,467,468,468,469,469,
+    470,470,471,471,471,471,472,472,472,472,472,472,472,472,472,472,
+    472,472,471,471,471,471,470,470,470,469,469,468,468,467,467,466,
+    465,465,464,463,462,461,460,459,458,457,456,455,453,452,450,446,
+    445,443,440,438,436,433,431,428,424,421,418,414,410,405,401,395
+  ];
   function capZone(x,y){
-    if(y<54 || y>472 || seamDistance(x,y)<-2)return null;
-    if(y>415){
-      const side=Math.abs(x-249);
-      return y<=471.5-(.00051+.0000078*side)*side*side?'lower-rim':null;
+    if(y<54 || y>473 || seamDistance(x,y)<-2)return null;
+    if(y>405){
+      const sample=(x-60)/4;
+      if(sample<0 || sample>=hoodBottom.length-1)return null;
+      const col=Math.floor(sample),fraction=sample-col;
+      const bottom=hoodBottom[col]+fraction*(hoodBottom[col+1]-hoodBottom[col]);
+      if(y>bottom+.5)return null;
+      if(y>415)return 'lower-rim';
     }
     if(y>177 || (y>139 && Math.abs(x-249)>143))return x<249?'left-rim':'right-rim';
     return 'crown';

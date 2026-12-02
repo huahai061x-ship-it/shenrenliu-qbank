@@ -74,6 +74,56 @@ async function checkGlassNavigation(page, cdp) {
   await screenshot('glass-settings-dark-390');
 }
 
+async function checkPracticeBurst(page) {
+  await page.evaluate(() => {
+    navHome(true);
+    startStudy('sequence');
+    const paper=BANK_RUNTIME.app.getSession();
+    jumpQ(paper.items.findIndex(item=>item.renderType==='multiple'&&item.q.options.length>=4));
+    revealStudyOptions();
+  });
+  const result=await page.evaluate(() => {
+    const app=BANK_RUNTIME.app, paper=app.getSession(), currentCell=document.querySelector('.sheet-item.current');
+    const index=Number(currentCell.querySelector('span').textContent)-1, item=paper.items[index];
+    const options=Array.from(document.querySelectorAll('.options .option')), expected=new Set();
+    const card=document.querySelector('.question-card'), favorite=card.querySelector('[data-favorite-for]');
+    let tapWrites=0;
+    const persist=BANK_RUNTIME.persistStore;
+    BANK_RUNTIME.persistStore=function(...args){tapWrites++;return persist.apply(this,args)};
+    for(let i=0;i<100;i++){
+      const choice=[0,2,1,3,0][i%5],value=item.optionOrder[choice];
+      options[choice].click();
+      if(expected.has(value))expected.delete(value);else expected.add(value);
+      if(options.some((b,j)=>(b.getAttribute('aria-pressed')==='true')!==expected.has(item.optionOrder[j])))throw Error('多选状态与点按顺序不一致');
+    }
+    BANK_RUNTIME.persistStore=persist;
+    for(const choice of [0,2,1,3])options[choice].click();
+    const answers=item.answer.slice();
+    favorite.click();
+    if(!favorite.isConnected||favorite.getAttribute('aria-pressed')!=='true'||!app.getStore().favorites.includes(item.q.id))throw Error('收藏替换了题目或没有生效');
+    favorite.click();
+    if(favorite.getAttribute('aria-pressed')!=='false'||app.getStore().favorites.includes(item.q.id))throw Error('取消收藏失败');
+    return {index,id:paper.paperId,answers,tapWrites,same:card===document.querySelector('.question-card')};
+  });
+  assert(result.same);
+  assert.equal(result.tapWrites,0);
+  // No wait for a checkpoint between the last tap, a page turn and reload.
+  await Promise.all([page.waitForNavigation(),page.evaluate(()=>{
+    document.querySelectorAll('.option')[0].click();
+    nextQ();
+    location.reload();
+  })]);
+  await page.waitForFunction(()=>!!window.BANK_RUNTIME?.app);
+  await page.evaluate(id=>resumeSavedActivity(id),result.id);
+  const restored=await page.evaluate(index=>{
+    const item=BANK_RUNTIME.app.getSession().items[index];
+    return {answer:item.answer,first:item.optionOrder[0],position:document.querySelector('.question-position').textContent};
+  },result.index);
+  assert.deepEqual(restored.answer,result.answers.filter(value=>value!==restored.first));
+  assert.match(restored.position,new RegExp('^'+(result.index+2)+' /'));
+  await page.evaluate(()=>pauseAndSave());
+}
+
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN});
   try {
@@ -150,6 +200,7 @@ async function checkGlassNavigation(page, cdp) {
     const record=await page.evaluate(()=>{const s=BANK_RUNTIME.app.getStore();return [s.history.length,s.lastSession]});
     assert.deepEqual(record,[1,null]);assert.deepEqual(errors,[]);
     if(process.env.FORMING_SCREENSHOTS)await fs.writeFile(path.join(process.env.FORMING_SCREENSHOTS,'exam-tap-timings.json'),JSON.stringify(result.times));
+    await checkPracticeBurst(page);
     await checkGlassNavigation(page,cdp);
     assert.deepEqual(errors,[]);
     console.log('PASS 真触摸按下、滑动取消、键盘与减少动效。考试多选四次点选同步整卷写入 0 次，合并后 1 次。立即刷新、切后台和重复交卷通过。单次点击处理耗时（Chrome，毫秒）',result.times);

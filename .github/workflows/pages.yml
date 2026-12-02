@@ -79,6 +79,7 @@ jobs:
           node tests/culture-official-core.cjs
           node tests/content-topics-core.cjs
           node tests/library-research-core.cjs
+          node tests/forming-comparisons-core.cjs
           node tests/beijing-clock-core.cjs
           node tests/recent-progress-core.cjs
           node tests/routine-eggs-core.cjs
@@ -127,9 +128,11 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/qbank-browser" --no-save --no-audit --no-fund playwright-core@1.56.1
           export CHROME_BIN="$(command -v google-chrome)"
           node tests/forming-editions-browser.cjs
+          node tests/forming-comparisons-browser.cjs
           node tests/quick-practice-browser.cjs
           node tests/status-overview-browser.cjs
           node tests/button-feedback-browser.cjs
+          node tests/lulu-interactions-browser.cjs
           node tests/exam-history-browser.cjs
           node tests/session-controls-browser.cjs
           node tests/large-practice-browser.cjs

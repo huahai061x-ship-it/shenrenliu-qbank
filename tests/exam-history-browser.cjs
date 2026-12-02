@@ -60,7 +60,7 @@ const root=path.resolve('dist'),origin='https://history.test';
   assert.equal(await page.locator('.graded-card').count(),50);
   const card=page.locator('#graded-16');
   assert(await card.locator('.guessed-answer').isDisabled());
-  assert(await card.locator('details').evaluate(e=>e.open));
+  assert(await card.locator('.graded-explanation').evaluate(e=>e.open));
   assert.equal(await card.locator('.graded-reason p').textContent(),data.note);
   await page.waitForFunction(()=>{const r=document.getElementById('graded-16').getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});
   assert.deepEqual(await page.locator('.graded-card').evaluateAll(rows=>rows.map(r=>Number(r.dataset.paperQuestion))),data.ids);

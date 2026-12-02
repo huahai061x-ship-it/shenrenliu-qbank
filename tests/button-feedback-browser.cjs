@@ -74,6 +74,149 @@ async function checkGlassNavigation(page, cdp) {
   await screenshot('glass-settings-dark-390');
 }
 
+async function checkNativeChoiceLabels(page,cdp) {
+  await page.reload();
+  await page.waitForFunction(()=>!!window.BANK_RUNTIME?.app);
+  await page.evaluate(()=>BANK_RUNTIME.openSelector());
+  const row=page.locator('#bankDialog .bank-choice').first(),box=row.locator('input');
+  await row.scrollIntoViewIfNeeded();
+  await box.evaluate(el=>{el.dataset.changes='0';el.addEventListener('change',()=>el.dataset.changes=String(+el.dataset.changes+1))});
+  const changes=()=>box.getAttribute('data-changes');
+  const checked=await box.isChecked(),bounds=await row.boundingBox(),x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
+  const point=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[{x,y}]});
+  const end=()=>cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const color=()=>row.evaluate(el=>getComputedStyle(el).backgroundColor);
+  const rest=await color();
+  await point('touchStart',x,y);
+  assert.notEqual(await color(),rest);
+  assert.equal(await box.isChecked(),checked);
+  assert.equal(await changes(),'0');
+  await end();
+  assert.equal(await box.isChecked(),!checked);assert.equal(await changes(),'1');
+  await box.focus();await page.keyboard.down('Space');
+  assert.equal(await row.getAttribute('data-pressing'),'');assert.equal(await box.isChecked(),!checked);
+  await page.keyboard.up('Space');
+  assert.equal(await row.getAttribute('data-pressing'),null);assert.equal(await box.isChecked(),checked);assert.equal(await changes(),'2');
+  await point('touchStart',bounds.x+bounds.width-2,y);
+  await point('touchMove',bounds.x+bounds.width+3,y);
+  await end();
+  assert.equal(await box.isChecked(),checked);assert.equal(await changes(),'2');
+  await box.tap();assert.equal(await changes(),'3');
+  await page.evaluate(()=>{document.querySelector('#bankDialog').close();STUDY_PLANS.createForm();document.querySelector('#planForm details').open=true;STUDY_PLANS.filter()});
+  const list=page.locator('#planQuestions'),planRow=list.locator('label').nth(1),planBox=planRow.locator('input');
+  await list.evaluate(el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.scrollTop=0});
+  const initial=await planBox.isChecked(),rect=await planRow.boundingBox(),px=rect.x+rect.width/2,py=rect.y+rect.height/2;
+  await point('touchStart',px,py);
+  assert.equal(await planRow.getAttribute('data-pressing'),'');
+  for(const offset of [10,30,60,90])await point('touchMove',px,py-offset);
+  await end();
+  assert.equal(await planRow.getAttribute('data-pressing'),null);assert.equal(await planBox.isChecked(),initial);
+  await page.waitForFunction(()=>document.querySelector('#planQuestions').scrollTop>0);
+}
+
+async function checkTouchChoicePreview(page,cdp) {
+  const index=await page.evaluate(()=>{
+    const i=BANK_RUNTIME.app.getSession().items.findIndex(item=>item.renderType==='multiple'&&item.q.options.length>=4);
+    jumpQ(i);return i;
+  });
+  assert(index>=0);
+  const options=page.locator('.options .option');
+  const start=(x,y)=>cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  const move=(x,y)=>cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y}]});
+  const end=()=>cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const paint=button=>button.evaluate(b=>[getComputedStyle(b).backgroundColor,getComputedStyle(b.querySelector('.letter')).backgroundColor]);
+  const answers=()=>page.evaluate(i=>BANK_RUNTIME.app.getSession().items[i].answer||[],index);
+
+  for(const n of [0,1,2,0,3,2,3,1]){
+    const button=options.nth(n),before=await answers(),previous=await paint(button);
+    await button.scrollIntoViewIfNeeded();
+    const r=await button.boundingBox();
+    await start(r.x+r.width/2,r.y+r.height/2);
+    const preview=await paint(button);
+    assert.notDeepEqual(preview,previous);
+    assert.deepEqual(await answers(),before,'按下期间不能先改答案');
+    assert.equal(await button.getAttribute('aria-pressed'),String(await button.evaluate(b=>b.classList.contains('selected'))));
+    await end();
+    assert.deepEqual(await paint(button),preview,'松手确认时颜色应当连续');
+    assert.equal(await button.getAttribute('data-choice-preview'),null);
+    assert.notDeepEqual(await answers(),before);
+  }
+  assert.deepEqual(await answers(),[]);
+  const first=options.first();
+  await first.scrollIntoViewIfNeeded();
+  const r=await first.boundingBox(),cy=r.y+r.height/2;
+  const before=await paint(first);
+  // A short drag just outside the edge can remain under the browser's own tap slop.
+  await start(r.x+r.width-2,cy);
+  await move(r.x+r.width+3,cy);
+  await end();
+  assert.deepEqual(await paint(first),before);
+  assert.deepEqual(await answers(),[]);
+  await start(r.x+r.width/2,cy);
+  await page.waitForTimeout(550);
+  await move(r.x+r.width/2,cy-55);
+  await end();
+  assert.equal(await first.getAttribute('data-choice-preview'),null);
+  assert.deepEqual(await answers(),[],'长按后滑动不能记为作答');
+  // Neither a cancelled gesture nor its cleanup may consume the next real tap.
+  await first.tap();assert.equal((await answers()).length,1);
+  await first.focus();await page.keyboard.press('Space');assert.deepEqual(await answers(),[]);
+  await page.evaluate(()=>jumpQ(0));
+}
+
+async function checkRevealedChoices(page,cdp) {
+  const press=async button=>{
+    await button.scrollIntoViewIfNeeded();
+    const r=await button.boundingBox();
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width/2,y:r.y+r.height/2}]});
+  };
+  const finish=type=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:[]});
+  const marker=button=>button.locator('.letter').evaluate(e=>getComputedStyle(e).backgroundColor);
+  for(const mode of ['always','manual']){
+    await page.evaluate(mode=>{
+      startStudy('sequence');
+      const s=BANK_RUNTIME.app.getSession();
+      jumpQ(s.items.findIndex(i=>i.q.type==='multiple'&&i.q.answers.length<i.q.options.length));
+      setThinkBeforeSelect(false);setReciteAnswerMode(mode);
+      if(mode==='manual')showExplanation();
+    },mode);
+    const wrong=page.locator('.options .option:not(.correct)').first(),right=page.locator('.options .correct').first();
+    const neutral=await marker(wrong),green=await right.evaluate(e=>getComputedStyle(e).backgroundColor);
+    for(const b of [wrong,right]){
+      const grade=b.locator('.option-result'),text=await grade.textContent();
+      await press(b);
+      assert.notEqual(await marker(b),neutral,'已显示答案也应有即时选择反馈');
+      assert.equal(await grade.textContent(),text,'按住时保留已确认的对错标记');
+      assert.equal(await b.getAttribute('aria-pressed'),'false');
+      if(b===right)assert.equal(await b.evaluate(e=>getComputedStyle(e).backgroundColor),green);
+      const selected=await marker(b);
+      await finish('touchEnd');
+      assert.equal(await marker(b),selected);
+      assert.equal(await b.getAttribute('aria-pressed'),'true');
+      assert.match(await grade.textContent(),b===right?/正确选项/:/你的选择/);
+      await press(b);assert.equal(await marker(b),neutral);
+      await finish('touchCancel');assert.equal(await marker(b),selected);
+      assert.equal(await b.getAttribute('aria-pressed'),'true');
+      await b.tap();assert.equal(await marker(b),neutral);
+      assert.equal(await grade.textContent(),text);
+    }
+    await page.evaluate(()=>pauseAndSave());
+  }
+  await page.evaluate(()=>{
+    startStudy('sequence');
+    const s=BANK_RUNTIME.app.getSession();
+    jumpQ(s.items.findIndex(i=>i.renderType==='single'));revealStudyOptions();
+  });
+  const opts=page.locator('.options .option'),a=opts.nth(0),b=opts.nth(1),neutral=await marker(a);
+  await a.tap();
+  const selected=await marker(a);
+  await press(b);assert.equal(await marker(a),neutral);assert.equal(await marker(b),selected);
+  assert.equal(await a.getAttribute('aria-pressed'),'true');
+  await finish('touchCancel');assert.equal(await marker(a),selected);assert.equal(await marker(b),neutral);
+  await b.tap();assert.equal(await a.getAttribute('aria-pressed'),'false');assert.equal(await b.getAttribute('aria-pressed'),'true');
+  await page.evaluate(()=>pauseAndSave());
+}
+
 async function checkPracticeBurst(page) {
   await page.evaluate(() => {
     navHome(true);
@@ -154,6 +297,7 @@ async function checkPracticeBurst(page) {
     await page.keyboard.up('Space');await page.getByRole('heading',{name:'新建学习计划'}).waitFor();
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.evaluate(()=>{navHome(true);renderRealExamSetup();beginRealExam()});
+    await checkTouchChoicePreview(page,cdp);
     let option=page.locator('.option').first();await option.tap();
     assert.equal(await option.getAttribute('aria-pressed'),'true');
     const result=await page.evaluate(()=>{
@@ -201,8 +345,10 @@ async function checkPracticeBurst(page) {
     assert.deepEqual(record,[1,null]);assert.deepEqual(errors,[]);
     if(process.env.FORMING_SCREENSHOTS)await fs.writeFile(path.join(process.env.FORMING_SCREENSHOTS,'exam-tap-timings.json'),JSON.stringify(result.times));
     await checkPracticeBurst(page);
+    await checkRevealedChoices(page,cdp);
+    await checkNativeChoiceLabels(page,cdp);
     await checkGlassNavigation(page,cdp);
     assert.deepEqual(errors,[]);
-    console.log('PASS 真触摸按下、滑动取消、键盘与减少动效。考试多选四次点选同步整卷写入 0 次，合并后 1 次。立即刷新、切后台和重复交卷通过。单次点击处理耗时（Chrome，毫秒）',result.times);
+    console.log('PASS 真触摸预显、边缘拖出和长按取消、单选改选恢复、显示解析时保留判分色、键盘与减少动效。考试多选四次点选同步整卷写入 0 次，合并后 1 次。立即刷新、切后台和重复交卷通过。单次点击处理耗时（Chrome，毫秒）',result.times);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

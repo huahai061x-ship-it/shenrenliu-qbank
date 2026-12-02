@@ -4,7 +4,24 @@ const record=(x,id,rating,day='2026-10-28')=>C.record(x,{id,key:'hos_2026:4',rat
 let b=record(p,'attempt00003','remembered');assert.equal(C.states(b,'2026-10-28')['hos_2026:4'].due,'2026-10-29');b=record(b,'attempt00004','remembered','2026-10-29');assert.equal(C.states(b,'2026-10-29')['hos_2026:4'].due,'2026-10-31');b=record(b,'attempt00005','remembered','2026-10-29');assert.equal(C.states(b,'2026-10-29')['hos_2026:4'].stage,2);let merged=C.merge(a,b);assert.equal(Object.keys(merged.events).length,5);assert.deepEqual(C.merge(a,b),C.merge(b,a));assert.deepEqual(C.merge(merged,a),merged);assert(C.calendar(p,p.start).at(-1).items.length===2);assert(C.tasks(p,'2026-11-01').some(x=>x.key==='hos_2026:4'));
 const rows=Object.values(S.values({learningPlans:{[merged.id]:merged}},[])).map(x=>({...x,rev:1}));assert.equal(rows.length,1);rows.forEach(S.validateRecord);assert.deepEqual(S.project({},[],rows).learningPlans[merged.id],merged);assert.equal(Object.keys(S.project({learningPlans:{[merged.id]:merged}},[],[{...rows[0],value:null,rev:2}]).learningPlans).length,0);
 let storage={};const ctx={window:{STUDY_PLAN_CORE:C},TextEncoder,localStorage:{getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v},Math};vm.createContext(ctx);vm.runInContext(fs.readFileSync('backup-core.js','utf8'),ctx);let envelope={format:'shenrenliu-workspace',version:1,includedBankIds:['hos_2026','culture'],data:{learningPlans:{[p.id]:merged}}};const B=ctx.window.BACKUP_CORE;assert.deepEqual(JSON.parse(JSON.stringify(B.decode(B.encode(envelope)).payload)),envelope);assert.throws(()=>B.validate({...envelope,includedBankIds:['hos_2026']}));let other=structuredClone(envelope);other.data.learningPlans[p.id]=a;assert.equal(Object.keys(B.merge(envelope,other).data.learningPlans[p.id].events).length,5);
-vm.runInContext(fs.readFileSync('lulu-fortunes.js','utf8'),ctx);const F=ctx.window.LULU_FORTUNES;assert.equal(F.count,160);const first=Array.from({length:160},()=>F.draw());assert.equal(new Set(first).size,160);vm.runInContext(fs.readFileSync('lulu-fortunes.js','utf8'),ctx);assert.notEqual(ctx.window.LULU_FORTUNES.draw(),first.at(-1));console.log('PASS 北京日期、真实日期边界、错题再练、跨日间隔、同日不虚增、幂等、并发合并、截止复习、逾期保留、云同步与删除、备份身份、160签不重复');
+const fortuneCode=fs.readFileSync('lulu-fortunes.js','utf8');
+vm.runInContext(fortuneCode,ctx);
+const F=ctx.window.LULU_FORTUNES;
+assert.equal(F.count,192);
+const first=Array.from({length:F.count},()=>F.draw());
+assert.equal(new Set(first).size,F.count);
+vm.runInContext(fortuneCode,ctx);
+assert.notEqual(ctx.window.LULU_FORTUNES.draw(),first.at(-1));
+const fortuneKey='shenrenliu_lulu_fortune_bag_v2';
+storage[fortuneKey]=JSON.stringify({size:160,bag:[11,12],last:10});
+vm.runInContext(fortuneCode,ctx);
+const upgraded=new Set();
+for(let i=0;i<34;i++){
+  ctx.window.LULU_FORTUNES.draw();
+  upgraded.add(JSON.parse(storage[fortuneKey]).last);
+}
+assert.deepEqual([...upgraded].sort((a,b)=>a-b),[11,12,...Array.from({length:32},(_,i)=>160+i)]);
+console.log('PASS 北京日期、计划与备份校验、192签整轮不重复、旧签续抽及跨轮去重');
 
 const newKeys=Array.from({length:400},(_,i)=>'demo_plan:'+(i+1));
 const paced=C.create({id:'plan_paced0001',title:'两周',keys:newKeys,start:'2026-11-04',end:'2026-11-17',dailyNew:20,now:at('2026-11-04')});

@@ -10,7 +10,7 @@ function boot(initial={},options={}){
   for(const f of ['questions.js','pedagogy.js','enhanced-fill.js','transfer-code.js','lulu.js','ultra-content.js','ultra-core.js','app.js']){
     if(f==='app.js'&&options.excludeConcept)c.window.ULTRA_CANDIDATES=c.window.ULTRA_CANDIDATES.filter(x=>x.kind!=='concept_blank');
     let source=fs.readFileSync(f,'utf8');
-if(f==='app.js')source=source.replace('updateWatermark();initBackGuard();renderHome();','window.__V226_TEST__={packStore,unpackStore,capturePresentation,sanitizePresentation,itemStem,itemAnswers,sessionReviewGroups,startReviewRecords,historyReviewRecords,answerCorrect,renderResult,APP_VERSION,STORE_SCHEMA_VERSION,SESSION_SCHEMA_VERSION,BANK_SCHEMA_VERSION,normalizeSearchText,searchTextMatches,analyzeQuestionTimes,historyTimeAnalysis,sanitizeLastSession,sanitizeHistory,updateLearning,saveSession,saveStore,getStore:()=>S,getSession:()=>session};updateWatermark();initBackGuard();renderHome();');
+if(f==='app.js')source=source.replace('updateWatermark();initBackGuard();renderHome();','window.__V226_TEST__={solvedFormingPair,packStore,unpackStore,capturePresentation,sanitizePresentation,itemStem,itemAnswers,sessionReviewGroups,startReviewRecords,historyReviewRecords,answerCorrect,renderResult,APP_VERSION,STORE_SCHEMA_VERSION,SESSION_SCHEMA_VERSION,BANK_SCHEMA_VERSION,normalizeSearchText,searchTextMatches,analyzeQuestionTimes,historyTimeAnalysis,sanitizeLastSession,sanitizeHistory,updateLearning,saveSession,saveStore,getStore:()=>S,getSession:()=>session};updateWatermark();initBackGuard();renderHome();');
     vm.runInContext(source,c,{filename:f});
   }
   return {c,w:c.window,t:c.window.__V226_TEST__,main,nodes,store};

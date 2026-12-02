@@ -40,7 +40,7 @@ MODE_REGISTRY.sort((a,b)=>MODE_PRIORITY[a.id]-MODE_PRIORITY[b.id]);
 const SHORTCUTS=MODE_REGISTRY.filter(x=>x.quickEligible!==false&&(x.id!=='openConcept'||(window.ULTRA_CANDIDATES||[]).some(c=>c.autoGrade===false&&(!BANK_RUNTIME||BANK_RUNTIME.scopeBankIds().includes(c.bankId))))),SHORTCUT_MAP=Object.fromEntries(MODE_REGISTRY.map(x=>[x.id,x]));
 const normalizeShortcuts=v=>{let out=Array.isArray(v)&&v.length?v.map(id=>({fillStrong:'real',today:'specialExam',balanced:'specialExam',sprint:'specialExam',enhancedFillExam:'specialExam',enhancedFillStudy:'specialRecite'}[id]||id)).filter(id=>SHORTCUTS.some(x=>x.id===id)):[...DEFAULT_SHORTCUTS];out=[...new Set(out)].slice(0,4);for(const id of ['real',...DEFAULT_SHORTCUTS])if(out.length<4&&!out.includes(id))out.push(id);return out};
 const emptyAggregate=()=>({totalExams:0,totalAnswers:0,totalCorrect:0,totalStudyMs:0,highestScore:0,recentScores:[],byType:{},byQuestion:{},byTag:{},weeks:{}});
-const EGG_CATALOG={firstPaper:{name:"第一张答卷",icon:"🎫"},singleSweep:{name:"一锤定音",icon:"🔨"},judgeSweep:{name:"火眼金睛",icon:"🔍"},multiSweep:{name:"一个都不少",icon:"🧺"},firstRepair:{name:"橡皮擦",icon:"🧽"},deepRepair:{name:"百炼成钢",icon:"⚒️"},planRecall:{name:"如约而至",icon:"📅"},hundredAnswers:{name:"百题手记",icon:"📒"},fivePapers:{name:"试卷集册",icon:"📚"},coldRecall:{name:'隔日回炉',icon:'🪨'},dualCraft:{name:'铸锻双修',icon:'🏅'},score100:{name:'满分登顶',icon:'🏆'},score90:{name:'会当凌绝顶',icon:'⛰️'},score80:{name:'行百里者半九十',icon:'🎯'},score70:{name:'知不足而自强',icon:'📚'},score60:{name:'低空过线',icon:'✈️'},scoreLow:{name:'精准打击',icon:'🛡️'},score40:{name:'知耻近乎勇',icon:'🔥'},score20:{name:'上涨空间',icon:'📈'},streak10:{name:'十连斩',icon:'⚡'},streak20:{name:'二十连斩',icon:'🌟'},wrong3:{name:'三而不竭',icon:'🧩'},wrong5:{name:'题库没坏',icon:'🔧'},wrong10:{name:'停止随机作答',icon:'🛑'},repeat3:{name:'又是你俩',icon:'🔁'},repeat5:{name:'缘分错题',icon:'🧲'},corrected:{name:'柳暗花明',icon:'🌱'},improved:{name:'更上一层楼',icon:'🚀'},comeback:{name:'逆风翻盘',icon:'🌤️'},rapidGuess:{name:'第六感答题法',icon:'🫰'},lateNight:{name:'三更灯火',icon:'🌙'},title:{name:'隐藏称号',icon:'👑'}};
+const EGG_CATALOG={keenPair:{name:'火眼辨双题',icon:'🍊'},firstPaper:{name:"第一张答卷",icon:"🎫"},singleSweep:{name:"一锤定音",icon:"🔨"},judgeSweep:{name:"火眼金睛",icon:"🔍"},multiSweep:{name:"一个都不少",icon:"🧺"},firstRepair:{name:"橡皮擦",icon:"🧽"},deepRepair:{name:"百炼成钢",icon:"⚒️"},planRecall:{name:"如约而至",icon:"📅"},hundredAnswers:{name:"百题手记",icon:"📒"},fivePapers:{name:"试卷集册",icon:"📚"},coldRecall:{name:'隔日回炉',icon:'🪨'},dualCraft:{name:'铸锻双修',icon:'🏅'},score100:{name:'满分登顶',icon:'🏆'},score90:{name:'会当凌绝顶',icon:'⛰️'},score80:{name:'行百里者半九十',icon:'🎯'},score70:{name:'知不足而自强',icon:'📚'},score60:{name:'低空过线',icon:'✈️'},scoreLow:{name:'精准打击',icon:'🛡️'},score40:{name:'知耻近乎勇',icon:'🔥'},score20:{name:'上涨空间',icon:'📈'},streak10:{name:'十连斩',icon:'⚡'},streak20:{name:'二十连斩',icon:'🌟'},wrong3:{name:'三而不竭',icon:'🧩'},wrong5:{name:'题库没坏',icon:'🔧'},wrong10:{name:'停止随机作答',icon:'🛑'},repeat3:{name:'又是你俩',icon:'🔁'},repeat5:{name:'缘分错题',icon:'🧲'},corrected:{name:'柳暗花明',icon:'🌱'},improved:{name:'更上一层楼',icon:'🚀'},comeback:{name:'逆风翻盘',icon:'🌤️'},rapidGuess:{name:'第六感答题法',icon:'🫰'},lateNight:{name:'三更灯火',icon:'🌙'},title:{name:'隐藏称号',icon:'👑'}};
 const emptyEggState=()=>({discovered:[],titles:[],lastShown:{},recent:[],recentCopyKeys:[],currentTitle:'初窥门径',answerStreak:{correct:0,wrong:0},lastNightAt:0});
 const defaultStore={schemaVersion:STORE_SCHEMA_VERSION,favorites:[],wrong:{},mastery:{},reviewFlags:{},reviewNotes:{},pendingPractice:{},seen:{},learning:{},history:[],difficultyProgress:{},openStudy:{},learningPlans:{},aggregateStats:emptyAggregate(),examRotation:{round:0,recent:[],usage:{},lastSeenRound:{}},easterEggs:emptyEggState(),settings:{thinkBeforeSelect:false,reciteAnswers:'manual',allModesOpen:false,theme:'light',watermark:'both',defaultFillRatio:15,shuffleOptions:false,homeShortcuts:DEFAULT_SHORTCUTS,quickEntryCustomized:false,lastBackup:0,backupDismissedUntil:0,lastBackupMetrics:{answers:0,exams:0,wrong:0,favorites:0}},lastSession:null,recentSessions:[],recentSessionsMigrated:false};
 let DATA_WARNINGS=[],storeReadError=null;
@@ -57,7 +57,7 @@ applyContentTopic();
 function freshDefaultStore(){return JSON.parse(JSON.stringify(defaultStore))}
 // Legacy sessions (schema 1/2 or absent) migrate by validated structure, never by display-version strings.
 function compatibleSessionSchema(x){let v=x.schemaVersion===undefined?1:x.schemaVersion;if(!Number.isInteger(v)||v<1||v>SESSION_SCHEMA_VERSION)return false;if(v===SESSION_SCHEMA_VERSION&&x.bankSchemaVersion!==BANK_SCHEMA_VERSION)return false;return x.answerMeta===undefined||(Array.isArray(x.answerMeta)&&Array.isArray(x.ids)&&x.answerMeta.length===x.ids.length)}
-function sanitizeEggState(v){let d=v&&typeof v==='object'&&!Array.isArray(v)?v:{},all=Object.keys(EGG_CATALOG),titles=['初窥门径','渐入佳境','胸有成竹','炉火纯青','登峰造极','神人降临'];return {discovered:Array.isArray(d.discovered)?[...new Set(d.discovered.filter(x=>all.includes(x)))]:[],titles:Array.isArray(d.titles)?[...new Set(d.titles.filter(x=>titles.includes(x)))]:[],lastShown:d.lastShown&&typeof d.lastShown==='object'&&!Array.isArray(d.lastShown)?d.lastShown:{},recent:Array.isArray(d.recent)?d.recent.slice(-8).map(String):[],recentCopyKeys:Array.isArray(d.recentCopyKeys)?[...new Set(d.recentCopyKeys.map(String))].slice(-12):[],currentTitle:titles.includes(d.currentTitle)?d.currentTitle:'初窥门径',answerStreak:{correct:num(d.answerStreak?.correct,0,9999),wrong:num(d.answerStreak?.wrong,0,9999)},lastNightAt:num(d.lastNightAt,0)}}
+function sanitizeEggState(v){let d=v&&typeof v==='object'&&!Array.isArray(v)?v:{},all=Object.keys(EGG_CATALOG),titles=['初窥门径','渐入佳境','胸有成竹','炉火纯青','登峰造极','神人降临'];return {discovered:Array.isArray(d.discovered)?[...new Set(d.discovered.filter(x=>all.includes(x)))]:[],titles:Array.isArray(d.titles)?[...new Set(d.titles.filter(x=>titles.includes(x)))]:[],lastShown:d.lastShown&&typeof d.lastShown==='object'&&!Array.isArray(d.lastShown)?d.lastShown:{},recent:Array.isArray(d.recent)?d.recent.slice(-8).map(String):[],recentCopyKeys:Array.isArray(d.recentCopyKeys)?[...new Set(d.recentCopyKeys.map(String).reverse())].slice(0,12).reverse():[],currentTitle:titles.includes(d.currentTitle)?d.currentTitle:'初窥门径',answerStreak:{correct:num(d.answerStreak?.correct,0,9999),wrong:num(d.answerStreak?.wrong,0,9999)},lastNightAt:num(d.lastNightAt,0)}}
 function num(v,min=0,max=Number.MAX_SAFE_INTEGER){v=Number(v);return Number.isFinite(v)?Math.min(max,Math.max(min,v)):min}
 function sanitizeOpenStudy(value){let out={},allowed=new Set((window.ULTRA_CANDIDATES||[]).filter(x=>x.autoGrade===false).map(x=>x.candidateId));if(!value||typeof value!=='object'||Array.isArray(value))return out;for(const [id,record] of Object.entries(value)){if(!allowed.has(id)||!record||typeof record!=='object')continue;let state=['draft','submitted','mastered','partial','unmastered'].includes(record.state)?record.state:'draft';out[id]={answer:String(record.answer||'').slice(0,3000),state,time:num(record.time,0),snapshot:record.snapshot&&typeof record.snapshot==='object'?{stem:String(record.snapshot.stem||'').slice(0,1000),standardAnswer:String(record.snapshot.standardAnswer||'').slice(0,3000),criticalMisconceptions:Array.isArray(record.snapshot.criticalMisconceptions)?record.snapshot.criticalMisconceptions.slice(0,12).map(x=>String(x).slice(0,300)):[],mandatoryPoints:Array.isArray(record.snapshot.mandatoryPoints)?record.snapshot.mandatoryPoints.slice(0,12).map(x=>String(x).slice(0,300)):[]}:null}}return out}
 function validIdList(v){return Array.isArray(v)?[...new Set(v.map(Number).filter(id=>VALID_IDS.has(id)))]:[]}
@@ -248,29 +248,69 @@ function showInstallGuide(platform){let names={webview:'微信 / QQ 内置浏览
 async function installApp(){let p=currentInstallState();if(p.installed||window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone){toast('题库已安装，请从桌面应用打开');return}if(location.protocol==='file:'){alert('本地文件不能触发标准 PWA 安装，需要使用 HTTPS 网址打开；本地刷题功能仍可正常使用。');return}if(p.prompt){const result=await window.PWA_INSTALL.promptInstall();toast(result==='accepted'?'已确认安装，等待浏览器完成':result==='dismissed'?'浏览器未完成安装，请查看设备专用指引':result==='installed'?'题库已安装':'浏览器暂未提供安装弹窗');if(result==='accepted'||result==='installed'||result==='busy')return}showInstallGuide(detectMobilePlatform());window.PWA_INSTALL?.inspectManifest()}
 function installPressFeedback(){
  const interactive='button,a[href],summary,[role="button"],input[type="button"],input[type="submit"],input[type="reset"]';
- let active=null,releaseTimer=null;
+ let active=null,releaseTimer=null,cancelledTap=null;
  function clear(){
   clearTimeout(releaseTimer);
-  if(active)active.node.removeAttribute('data-pressing');
-  active=null;
+  if(active){
+   active.node.removeAttribute('data-pressing');
+   if(active.choice)active.node.removeAttribute('data-choice-preview');
+   active.previous?.removeAttribute('data-choice-preview');
+   active=null;
+  }
  }
  function press(event,id){
-  const node=event.target?.closest?.(interactive);
-  if(!node||node.matches(':disabled,[aria-disabled="true"]'))return;
-  clear();active={node,id,x:event.clientX,y:event.clientY,at:performance.now()};
+  cancelledTap=null;
+  let node=event.target?.closest?.(interactive);
+  if(!node){
+   const label=event.target?.closest?.('label')||event.target?.labels?.[0];
+   if(!label?.control?.matches('input[type="checkbox"]:enabled,input[type="radio"]:enabled'))return;
+   node=label;
+  }
+  if(node.matches(':disabled,[aria-disabled="true"]'))return;
+  clear();
+  const direct=event.pointerType==='touch'||event.pointerType==='pen';
+  const choice=direct&&node.matches('.options .option');
+  const guardDrag=choice||direct&&node.tagName==='LABEL';
+  const hit=node.contains(event.target)?node:event.target;
+  active={node,hit,id,choice,x:event.clientX,y:event.clientY,bounds:guardDrag?hit.getBoundingClientRect():null};
   node.setAttribute('data-pressing','');
+  if(choice){
+   const multiple=!!node.closest('[data-input-kind="multiple"]'),selected=node.getAttribute('aria-pressed')==='true';
+   if(!multiple&&!selected){
+    active.previous=node.closest('.options').querySelector('.option[aria-pressed="true"]');
+    active.previous?.setAttribute('data-choice-preview','off');
+   }
+   node.setAttribute('data-choice-preview',multiple&&selected?'off':'on');
+  }
  }
  function release(id){
   if(active?.id!==id)return;
-  // Only the visual release is eased. Native activation always runs immediately.
-  releaseTimer=setTimeout(clear,Math.max(0,64-(performance.now()-active.at)));
+  if(!active.choice)return clear();
+  active.node.removeAttribute('data-pressing');
+  // Keep the preview until the native click commits, including across a frame boundary.
+  // Some gestures end without a click. Their preview must also expire.
+  releaseTimer=setTimeout(clear,200);
+ }
+ function cancelMovedPress(event){
+  if(active?.id!==event.pointerId)return;
+  const {bounds,x,y}=active,px=event.clientX,py=event.clientY;
+  const outside=bounds&&(px<bounds.left||px>=bounds.right||py<bounds.top||py>=bounds.bottom);
+  if(!outside&&Math.abs(px-x)<=10&&Math.abs(py-y)<=10)return;
+  // Touch capture can send a click back to the original control after a short drag out.
+  if(bounds)cancelledTap={node:active.hit,id:active.id};
+  clear();
  }
  const passive={capture:true,passive:true};
  document.addEventListener('pointerdown',e=>{if(e.button===0&&e.isPrimary!==false)press(e,e.pointerId)},passive);
- document.addEventListener('pointermove',e=>{
-  if(active?.id===e.pointerId&&(Math.abs(e.clientX-active.x)>10||Math.abs(e.clientY-active.y)>10))clear();
- },passive);
- document.addEventListener('pointerup',e=>release(e.pointerId),passive);
+ document.addEventListener('pointermove',cancelMovedPress,passive);
+ document.addEventListener('pointerup',e=>{cancelMovedPress(e);release(e.pointerId)},passive);
+ document.addEventListener('click',e=>{
+  if(cancelledTap&&e.isTrusted&&e.detail>0&&cancelledTap.node.contains(e.target)&&
+     (e.pointerId===undefined||e.pointerId===cancelledTap.id)){
+   cancelledTap=null;e.preventDefault();e.stopPropagation();return;
+  }
+  if(active?.choice&&active.node.contains(e.target))clear();
+ },true);
  document.addEventListener('pointercancel',e=>{if(active?.id===e.pointerId)clear()},passive);
  document.addEventListener('keydown',e=>{if(!e.repeat&&(e.key===' '||e.key==='Enter'))press(e,e.key)},true);
  document.addEventListener('keyup',e=>release(e.key),true);
@@ -663,7 +703,7 @@ function renderHome(){enterPage('home',()=>renderHome());view='home';migrateRece
  const choosing=$('#recentActivityPicker')?.open===true;
  const scope=BANK_RUNTIME?.ctx?.scopeKey||'hos_2026', rows=(S.recentSessions||[]).filter(row=>row.scopeKey===scope);
  app(`<div class="home-content">
-<section class="hero compact-hero"><div class="panel hero-main lulu-hero"><div class="hero-copy"><div class="hero-heading"><h1><span>神人刘题库</span><span>训练站</span></h1></div><div class="hero-caption"><button class="hero-bank-picker" type="button" onclick="window.BANK_RUNTIME?.openSelector()" aria-haspopup="dialog"><span class="hero-bank-label">选择题库<span class="hero-bank-arrow" aria-hidden="true">›</span></span><span class="hero-bank-current">${BANK_RUNTIME?esc(BANK_RUNTIME.exportBankSummary()):'HOS 应知应会'}</span>${BANK_RUNTIME?.errors.length?'<span class="hero-bank-error">部分题库未加载，点击查看</span>':''}</button><button type="button" class="home-topic-trigger" onclick="openContentTopicPicker()" aria-haspopup="dialog">内容：${esc(contentTopicName())}<span aria-hidden="true"> ›</span></button></div></div><div class="lulu-mascot"><span id="luluSpeech" class="lulu-speech" aria-hidden="true">点击我试试吧～</span><button id="luluHomeButton" class="lulu-button" type="button" onclick="openLuluRoom()" aria-label="水豚噜噜：打开学习记录和掌握地图" title="水豚噜噜 · 点击探索学习小屋">${window.LULU?.imageMarkup(512,512)||'<img src="lulu-mascot.png" width="512" height="512" alt="" draggable="false">' }<span class="lulu-label">学习小屋 ›</span></button></div>${homeStudyActions(rows)}</div></section>
+<section class="hero compact-hero"><div class="panel hero-main lulu-hero"><div class="hero-copy"><div class="hero-heading"><h1><span>神人刘题库</span><span>训练站</span></h1></div><div class="hero-caption"><button class="hero-bank-picker" type="button" onclick="window.BANK_RUNTIME?.openSelector()" aria-haspopup="dialog"><span class="hero-bank-label">选择题库<span class="hero-bank-arrow" aria-hidden="true">›</span></span><span class="hero-bank-current">${BANK_RUNTIME?esc(BANK_RUNTIME.exportBankSummary()):'HOS 应知应会'}</span>${BANK_RUNTIME?.errors.length?'<span class="hero-bank-error">部分题库未加载，点击查看</span>':''}</button><button type="button" class="home-topic-trigger" onclick="openContentTopicPicker()" aria-haspopup="dialog">内容：${esc(contentTopicName())}<span aria-hidden="true"> ›</span></button></div></div><div class="lulu-mascot"><span id="luluSpeech" class="lulu-speech" aria-hidden="true">点击我试试吧～</span><button id="luluHomeButton" class="lulu-button" type="button" onclick="openLuluRoom()" aria-label="水豚噜噜：打开学习记录和掌握地图" title="水豚噜噜 · 点击探索学习小屋">${window.LULU?.imageMarkup(512,512)||'<img src="lulu-mascot.png" width="512" height="512" alt="" draggable="false">' }<span class="lulu-label">学习小屋 ›</span></button><button id="luluPlayButton" class="lulu-play-button" type="button" onclick="window.LULU_PORTRAIT?.play()">逗逗噜噜</button><span id="luluActionStatus" role="status" aria-atomic="true"></span></div>${homeStudyActions(rows)}</div></section>
 ${DATA_WARNINGS.length?`<div class="notice danger-notice"><b>数据安全提示：</b>${esc([...new Set(DATA_WARNINGS)].join('；'))}</div>`:''}
 ${BANK_AUDIT_ERRORS.length?`<div class="notice danger-notice"><b>题库数据自检未通过：</b>${esc(BANK_AUDIT_ERRORS.slice(0,5).join('；'))}</div>`:''}
 <div class="section-title shortcut-title"><div><h2>我的快捷入口</h2></div><button class="btn small" onclick="openShortcutSettings()">编辑快捷入口</button></div><section class="mode-grid core-mode-grid">
@@ -859,7 +899,7 @@ ${!isExam?`<div class="q-actions question-inline-nav"><div class="left"><button 
 ${desktopPageTurnMarkup()}<div class="sheet-backdrop" onclick="toggleAnswerPanel(false)"></div><nav class="quick-nav" aria-label="快捷翻题"><button class="btn" onclick="prevQ()" ${current===0?'disabled':''}>上一题</button><button class="btn index-btn" onclick="toggleAnswerPanel(true)">题号 ${current+1}/${session.items.length}</button><button class="btn primary" onclick="nextQ()">${current===session.items.length-1?(isExam?'检查/交卷':'完成本轮'):'下一题'}</button></nav>`,scrollMode);restoreSheetPosition(sheetWasOpen);requestAnimationFrame(()=>{updateTimerUI();let side=$('#examTimerSide');if(side)side.textContent=formatDuration(liveTotalMs())})}
 function fillStem(q,type,level='standard',fillVariantKey=''){if(type!=='fill')return displayText(q.stem);return displayText(resolveFillEntry(q,level,fillVariantKey)?.stem||q.stem)}
 function renderFillStudyAnswer(item){return `<div class="fill-study-answer"><div class="fill-answer-summary"><span>正确答案</span><b>${esc(itemAnswers(item).join('；'))}</b><small>先根据独立题干在脑中作答，再核对答案和下方的判断依据。</small></div>${masteryControl(item.q)}</div>`}
-function renderInput(item,locked,reveal=false){let q=item.q;if(hideStudyOptions(item)&&!reveal)return '<div class="notice think-select-prompt"><p>先在脑中回想答案，想好后再显示选项。</p><button class="btn primary" onclick="revealStudyOptions()">显示选项，开始作答</button></div>';if(item.renderType==='fill'){let spec=item.presentationSnapshot?.blankConfig?.gradeSpec||resolveFillEntry(q,item.fillLevel,item.fillVariantKey)?.gradeSpec;if(spec){let legacy=typeof item.answer==='string'?`<div class="notice">旧版单框答案（保留原文，不自动拆空）：${esc(item.answer)}</div>`:'',values=Array.isArray(item.answer)?item.answer:spec.blanks.map(()=>''),fields=spec.blanks.map((_,i)=>`<label class="ultra-blank">第 ${i+1} 空${item.retainedBlanks?.includes(i)?'<small>本轮已保留</small>':''}<input type="text" inputmode="text" autocomplete="off" ${locked||item.retainedBlanks?.includes(i)?'disabled':''} value="${esc(values[i]||'')}" oninput="setBlankAnswer(${i},this.value)" onkeydown="blankEnter(event,${i})" enterkeyhint="${i===spec.blanks.length-1?'done':'next'}" aria-label="第 ${i+1} 空答案"></label>`).join('');return `${legacy}<div class="ultra-blank-grid">${fields}</div><p class="muted">每空单独填写，按顺序判分；标点和空格差异不扣分，关键字须准确。每空结果单独保留，整题全对才记为答对。</p>`}let v=Array.isArray(item.answer)?item.answer.join('、'):(item.answer||'');return `<div class="field fill-box"><textarea ${locked?'disabled':''} placeholder="请输入答案；多答案可用顿号、逗号分隔" oninput="setAnswer(this.value)">${esc(displayText(v))}</textarea><div class="fill-hint">本题题干已经人工复核，可脱离原选择题选项独立作答。</div></div>`}let multiple=q.type==='multiple',options=item.optionOrder||q.options;return `<div class="options">${options.map((o,i)=>{let sel=multiple?Array.isArray(item.answer)&&item.answer.includes(o):item.answer===o;let cls=sel?'selected':'';if(locked||reveal){let isC=itemAnswers(item).some(a=>cleanAns(a)===cleanAns(o));if(isC)cls+=' correct';else if(sel)cls+=' wrong'}return `<button class="option ${cls}" aria-pressed="${!!sel}" onclick="chooseOption(${i})" ${locked?'disabled':''}><span class="letter">${String.fromCharCode(65+i)}</span><span class="option-text">${esc(displayText(o))}</span>${locked||reveal?`<span class="option-result">${itemAnswers(item).some(a=>cleanAns(a)===cleanAns(o))?'✓ 正确选项':sel?'你的选择':''}</span>`:''}</button>`}).join('')}</div>`}
+function renderInput(item,locked,reveal=false){let q=item.q;if(hideStudyOptions(item)&&!reveal)return '<div class="notice think-select-prompt"><p>先在脑中回想答案，想好后再显示选项。</p><button class="btn primary" onclick="revealStudyOptions()">显示选项，开始作答</button></div>';if(item.renderType==='fill'){let spec=item.presentationSnapshot?.blankConfig?.gradeSpec||resolveFillEntry(q,item.fillLevel,item.fillVariantKey)?.gradeSpec;if(spec){let legacy=typeof item.answer==='string'?`<div class="notice">旧版单框答案（保留原文，不自动拆空）：${esc(item.answer)}</div>`:'',values=Array.isArray(item.answer)?item.answer:spec.blanks.map(()=>''),fields=spec.blanks.map((_,i)=>`<label class="ultra-blank">第 ${i+1} 空${item.retainedBlanks?.includes(i)?'<small>本轮已保留</small>':''}<input type="text" inputmode="text" autocomplete="off" ${locked||item.retainedBlanks?.includes(i)?'disabled':''} value="${esc(values[i]||'')}" oninput="setBlankAnswer(${i},this.value)" onkeydown="blankEnter(event,${i})" enterkeyhint="${i===spec.blanks.length-1?'done':'next'}" aria-label="第 ${i+1} 空答案"></label>`).join('');return `${legacy}<div class="ultra-blank-grid">${fields}</div><p class="muted">每空单独填写，按顺序判分；标点和空格差异不扣分，关键字须准确。每空结果单独保留，整题全对才记为答对。</p>`}let v=Array.isArray(item.answer)?item.answer.join('、'):(item.answer||'');return `<div class="field fill-box"><textarea ${locked?'disabled':''} placeholder="请输入答案；多答案可用顿号、逗号分隔" oninput="setAnswer(this.value)">${esc(displayText(v))}</textarea><div class="fill-hint">本题题干已经人工复核，可脱离原选择题选项独立作答。</div></div>`}let multiple=q.type==='multiple',options=item.optionOrder||q.options;return `<div class="options"${locked||reveal?' data-results-visible':''}>${options.map((o,i)=>{let sel=multiple?Array.isArray(item.answer)&&item.answer.includes(o):item.answer===o;let cls=sel?'selected':'';if(locked||reveal){let isC=itemAnswers(item).some(a=>cleanAns(a)===cleanAns(o));if(isC)cls+=' correct';else if(sel)cls+=' wrong'}return `<button class="option ${cls}" aria-pressed="${!!sel}" onclick="chooseOption(${i})" ${locked?'disabled':''}><span class="letter">${String.fromCharCode(65+i)}</span><span class="option-text">${esc(displayText(o))}</span>${locked||reveal?`<span class="option-result">${itemAnswers(item).some(a=>cleanAns(a)===cleanAns(o))?'✓ 正确选项':sel?'你的选择':''}</span>`:''}</button>`}).join('')}</div>`}
 function setAnswer(v){session.items[current].answer=v;if(isActiveExam())queueSaveSession();else queuePracticeSave()}
 function setBlankAnswer(index,value){let item=session?.items?.[current],spec=item?.presentationSnapshot?.blankConfig?.gradeSpec||resolveFillEntry(item?.q,item?.fillLevel,item?.fillVariantKey)?.gradeSpec;if(item?.retainedBlanks?.includes(index)||item?.checked)return;if(!spec||!Number.isInteger(index)||index<0||index>=spec.blanks.length)return;if(!Array.isArray(item.answer)||item.answer.length!==spec.blanks.length)item.answer=spec.blanks.map(()=>'');item.answer[index]=String(value).slice(0,300);if(isActiveExam())queueSaveSession();else queuePracticeSave()}
 function cancelQueuedExamSave(){
@@ -953,9 +993,10 @@ function syncLowConfidenceContribution(item){let low=item.confidencePhase==='bef
 const SCORE_EGGS={score100:{quote:'春风得意马蹄疾，一日看尽长安花。',verdict:'满分，今天这套没给你留下什么机会。'},score90:{quote:'会当凌绝顶，一览众山小。',verdict:'这套打得很稳，错题收一下就更漂亮了。'},score80:{quote:'行百里者半九十。',verdict:'离90分不远，回头把这几道错题收了。'},score70:{quote:'知不足，然后能自反也；知困，然后能自强也。',verdict:'方向是对的，再把薄弱题型补一轮。'},score60:{quote:'路漫漫其修远兮，吾将上下而求索。',verdict:'及格是及格了，就是落地时擦了下起落架。'},scoreLow:{quote:'胜败兵家事不期。',verdict:'这套题对你实施了一次精准打击，先收错题。'},score40:{quote:'知耻近乎勇。',verdict:'先别急着再开一套，把今天的错题狠狠干明白。'},score20:{quote:'不积跬步，无以至千里。',verdict:'下降空间不大了；换个角度，后面基本都是上涨空间。'}};
 const makeEggPool=(id,rows)=>rows.map((x,i)=>({key:`${id}-${i+1}`,quote:x[0],verdict:x[1],rare:!!x[2]}));
 const EGG_TEXT_POOLS={
-coldRecall:makeEggPool('coldRecall',[['','上次卡住的这道题，隔了一天，你自己想起来了。'],['','噜噜翻到旧错题，这回你先说出了答案。']]),
-dualCraft:makeEggPool('dualCraft',[['','这张混合卷里，铸造和锻造你都拿到了九成。'],['','两本工艺题库，一张卷子。噜噜给你盖个双修章。']]),
-score100:makeEggPool('score100',[['春风得意马蹄疾，一日看尽长安花。','满分，今天这套没给你留下什么机会。'],['长风破浪会有时，直挂云帆济沧海。','这一套已经拿下，下一套照这个状态继续。'],['会当凌绝顶，一览众山小。','100分，系统暂时找不到需要挑的毛病。'],['','神人刘沉默了三秒：这还复习啥啊？——随后默默递上下一套题。',true]]),
+keenPair:makeEggPool('keenPair',[['','两道长得像的题，你都答对了。噜噜把橘子印盖在它俩中间。'],['','我把这对易混题并排一放，你两边都选中了。给橘子帽扶正，致敬！'],['','这两道题能穿同一件外套，答案可得各自看。你这一对都拿下啦。']]),
+coldRecall:makeEggPool('coldRecall',[['','上次卡住的这道题，隔了一天，你自己想起来了。'],['','噜噜翻到旧错题，这回你先说出了答案。'],['','昨天卡住的地方，今天自己想起来了。我把压在答案上的橘子拿走啦。']]),
+dualCraft:makeEggPool('dualCraft',[['','这张混合卷里，铸造和锻造你都拿到了九成。'],['','两本工艺题库，一张卷子。噜噜给你盖个双修章。'],['','铸造、锻造两边都过了九成，噜噜这张答卷要盖左右两个爪印。']]),
+score100:makeEggPool('score100',[['春风得意马蹄疾，一日看尽长安花。','满分，今天这套没给你留下什么机会。'],['长风破浪会有时，直挂云帆济沧海。','这一套已经拿下，下一套照这个状态继续。'],['会当凌绝顶，一览众山小。','100分，系统暂时找不到需要挑的毛病。'],['','神人刘沉默了三秒：这还复习啥啊？——随后默默递上下一套题。',true],['','这一整张卷子都答对啦。我对着水面数了两遍，帽子都乐歪了。']]),
 score90:makeEggPool('score90',[['会当凌绝顶，一览众山小。','这套打得很稳，错题收一下就更漂亮了。'],['欲穷千里目，更上一层楼。','已经进高分区了，剩下的是把薄弱点磨平。'],['千淘万漉虽辛苦，吹尽狂沙始到金。','不是碰巧，是前面的复习开始兑现了。'],['博观而约取，厚积而薄发。','稳定比偶尔一次高分更值钱。']]),
 score80:makeEggPool('score80',[['行百里者半九十。','离90分不远，把错题收掉就行。'],['锲而不舍，金石可镂。','整体不错，别让熟悉的错题反复偷分。'],['欲穷千里目，更上一层楼。','再补一轮薄弱点，就能站上90分。'],['不积跬步，无以至千里。','这一步走得稳，下一步继续。']]),
 score70:makeEggPool('score70',[['知不足，然后能自反也；知困，然后能自强也。','已经找到薄弱点，按错题类型补。'],['路漫漫其修远兮，吾将上下而求索。','底子在，接下来把失分项收回来。'],['锲而不舍，金石可镂。','七十分不是终点，是修补清单。'],['不积跬步，无以至千里。','先拿下一类题，再拿下一类。']]),
@@ -963,16 +1004,25 @@ score60:makeEggPool('score60',[['路漫漫其修远兮，吾将上下而求索�
 scoreLow:makeEggPool('scoreLow',[['胜败兵家事不期。','这套题对你实施了一次精准打击，先别急着开下一套。'],['知不足，然后能自反也。','问题已经暴露，接下来反而好办。'],['不积跬步，无以至千里。','从错得最多的一类开始收。'],['','本次表现有点散，先复盘再开新卷。']]),
 score40:makeEggPool('score40',[['知耻近乎勇。','先把今天的错题狠狠干明白，再谈下一套。'],['不积跬步，无以至千里。','别想着一口吃完，先认真拿下一类题。'],['路漫漫其修远兮，吾将上下而求索。','这次先认清路，下次再把分拿回来。'],['','本场失分很多，但每一道错题都是明确的入口。']]),
 score20:makeEggPool('score20',[['','成绩已经没有太大的下降空间了；换个角度，后面基本都是上涨空间。'],['','神人刘看了一眼成绩，又看了一眼题库：行，咱从第一道错题开始。',true],['不积跬步，无以至千里。','今天先认真拿下一道题。'],['知不足，然后能自反也。','分数很低，但复盘价值很高。']]),
-streak10:makeEggPool('streak10',[['锲而不舍，金石可镂。','十连对，手感已经起来了。'],['千淘万漉虽辛苦，吹尽狂沙始到金。','十题连续拿下，状态在线。'],['','十连对达成，继续稳住。']]),streak20:makeEggPool('streak20',[['千淘万漉虽辛苦，吹尽狂沙始到金。','二十连对，这不是蒙出来的。'],['锲而不舍，金石可镂。','二十题一口气拿下。'],['','系统正在努力寻找你的薄弱点。',true]]),
-wrong3:makeEggPool('wrong3',[['一鼓作气，再而衰，三而竭。','所以第四题，咱争取别再竭了。'],['知不足，然后能自反也。','三连错，先放慢一点。'],['','连续三题没拿下，先认真读完下一题。']]),wrong5:makeEggPool('wrong5',[['','神人刘重新确认了一遍答案：题库没坏。'],['不积跬步，无以至千里。','五连错，先从一道题开始止跌。'],['','手先停一停，脑子跟上再点。',true]]),wrong10:makeEggPool('wrong10',[['不积跬步，无以至千里。','建议暂停随机作答，先认真看完一道题。'],['知不足，然后能自反也。','十连错已经足够说明问题，先复盘。'],['','本轮先暂停冲锋，改为逐题拆解。']]),
-repeat3:makeEggPool('repeat3',[['','又是你俩。'],['知不足，然后能自反也。','这道题累计答错三次，换个记法。'],['','熟悉的题，熟悉的失分。']]),repeat5:makeEggPool('repeat5',[['','有些相遇是缘分，有些相遇是错题。'],['山重水复疑无路，柳暗花明又一村。','第五次了，这回把原因一起记住。'],['','这道题已经申请成为常驻嘉宾。',true]]),
-corrected:makeEggPool('corrected',[['山重水复疑无路，柳暗花明又一村。','这道反复错的题，终于被你真正拿下了。'],['锲而不舍，金石可镂。','顽固错题已纠正。'],['','这次不是眼熟，是真的会了。']]),improved:makeEggPool('improved',[['欲穷千里目，更上一层楼。','这次进步很明显，继续保持。'],['博观而约取，厚积而薄发。','分数上涨，是前面复习的回音。'],['','比上一场明显更稳了。']]),comeback:makeEggPool('comeback',[['穷且益坚，不坠青云之志。','前面挨了几下，后面真让你救回来了。'],['山重水复疑无路，柳暗花明又一村。','后半程把局面扳了回来。'],['','开局不顺，收尾漂亮。']]),rapidGuess:makeEggPool('rapidGuess',[['','手速很好。可惜这是题库，不是抢红包。'],['','经系统研判：您刚才主要使用了第六感答题法。',true],['不积跬步，无以至千里。','慢一点，正确率会比手速更有用。']]),lateNight:makeEggPool('lateNight',[['三更灯火五更鸡，正是男儿读书时。','不过今天学到这也够了，别拿熬夜当进度。'],['盛年不重来，一日难再晨。','该记的明天还能接着记，睡眠也算学习效率。'],['','书可以明天接着背，觉还是建议今天睡。',true]]),title:makeEggPool('title',[['博观而约取，厚积而薄发。','新的学习称号已经解锁。'],['不积跬步，无以至千里。','积累够了，称号自然来了。'],['锲而不舍，金石可镂。','这是学习记录给出的称号。']])};
+streak10:makeEggPool('streak10',[['锲而不舍，金石可镂。','十连对，手感已经起来了。'],['千淘万漉虽辛苦，吹尽狂沙始到金。','十题连续拿下，状态在线。'],['','十连对达成，继续稳住。'],['','十连对！我用爪子数到一半，只好借橘子凑了个位。']]),streak20:makeEggPool('streak20',[['千淘万漉虽辛苦，吹尽狂沙始到金。','二十连对，这不是蒙出来的。'],['锲而不舍，金石可镂。','二十题一口气拿下。'],['','系统正在努力寻找你的薄弱点。',true],['','数到二十，池边这一排爪印都排满了。']]),
+wrong3:makeEggPool('wrong3',[['一鼓作气，再而衰，三而竭。','所以第四题，咱争取别再竭了。'],['知不足，然后能自反也。','三连错，先放慢一点。'],['','连续三题没拿下，先认真读完下一题。'],['','噜噜先把勾选的爪子收回来。下一题，咱把最后半句也念完。']]),wrong5:makeEggPool('wrong5',[['','神人刘重新确认了一遍答案：题库没坏。'],['不积跬步，无以至千里。','五连错，先从一道题开始止跌。'],['','手先停一停，脑子跟上再点。',true],['','把最拿不准的一项指给我。这回只弄明白它为什么选或者不选。']]),wrong10:makeEggPool('wrong10',[['不积跬步，无以至千里。','建议暂停随机作答，先认真看完一道题。'],['知不足，然后能自反也。','十连错已经足够说明问题，先复盘。'],['','本轮先暂停冲锋，改为逐题拆解。']]),
+repeat3:makeEggPool('repeat3',[['','又是你俩。'],['知不足，然后能自反也。','这道题累计答错三次，换个记法。'],['','熟悉的题，熟悉的失分。'],['','又在这道题碰头啦。上回选的理由，你还记得是哪一步拐弯吗？']]),repeat5:makeEggPool('repeat5',[['','有些相遇是缘分，有些相遇是错题。'],['山重水复疑无路，柳暗花明又一村。','第五次了，这回把原因一起记住。'],['','这道题已经申请成为常驻嘉宾。',true]]),
+corrected:makeEggPool('corrected',[['山重水复疑无路，柳暗花明又一村。','这道反复错的题，终于被你真正拿下了。'],['锲而不舍，金石可镂。','顽固错题已纠正。'],['','这次不是眼熟，是真的会了。'],['','这道老熟题终于松口了，橘子皮上的小问号可以擦掉了。']]),improved:makeEggPool('improved',[['欲穷千里目，更上一层楼。','这次进步很明显，继续保持。'],['博观而约取，厚积而薄发。','分数上涨，是前面复习的回音。'],['','比上一场明显更稳了。'],['','比起上次这类卷子，你这回拿回了分。噜噜给两张答卷夹在一块儿了。']]),comeback:makeEggPool('comeback',[['穷且益坚，不坠青云之志。','前面挨了几下，后面真让你救回来了。'],['山重水复疑无路，柳暗花明又一村。','后半程把局面扳了回来。'],['','开局不顺，收尾漂亮。'],['','后半张卷子答得更准。刚才浮在水里的橘子，又被你稳稳顶起来了。']]),rapidGuess:makeEggPool('rapidGuess',[['','手速很好。可惜这是题库，不是抢红包。'],['','经系统研判：您刚才主要使用了第六感答题法。',true],['不积跬步，无以至千里。','慢一点，正确率会比手速更有用。']]),lateNight:makeEggPool('lateNight',[['三更灯火五更鸡，正是男儿读书时。','不过今天学到这也够了，别拿熬夜当进度。'],['盛年不重来，一日难再晨。','该记的明天还能接着记，睡眠也算学习效率。'],['','书可以明天接着背，觉还是建议今天睡。',true],['','池边都听得到小橘子打呼噜了。题本放我这儿，明天再翻。']]),title:makeEggPool('title',[['博观而约取，厚积而薄发。','新的学习称号已经解锁。'],['不积跬步，无以至千里。','积累够了，称号自然来了。'],['锲而不舍，金石可镂。','这是学习记录给出的称号。']])};
 function scoreEggId(score){return score===100?'score100':score>=90?'score90':score>=80?'score80':score>=70?'score70':score>=60?'score60':score>=40?'scoreLow':score>=20?'score40':'score20'}
 function closeEasterEgg(){$('#eggModal')?.classList.add('hidden');practiceEggHTML='';$('#eggNudge')?.remove();if(eggNudgeTimer)clearTimeout(eggNudgeTimer)}
-function pickEggCopy(id,random=Math.random){let pool=EGG_TEXT_POOLS[id]||[],e=S.easterEggs||(S.easterEggs=emptyEggState()),recent=new Set(e.recentCopyKeys||[]),eligible=pool.filter(x=>!recent.has(x.key)&&(!x.rare||random()<.08));if(!eligible.length)eligible=pool.filter(x=>!x.rare);if(!eligible.length)eligible=pool;return eligible[Math.floor(random()*eligible.length)]||{key:`${id}-fallback`,quote:'',verdict:EGG_CATALOG[id]?.name||''}}
+function pickEggCopy(id,random=Math.random){
+ const pool=EGG_TEXT_POOLS[id]||[],recent=S.easterEggs?.recentCopyKeys||[];
+ let choices=pool.filter(entry=>!recent.includes(entry.key)&&(!entry.rare||random()<.08));
+ if(!choices.length&&pool.length){
+  const common=pool.filter(entry=>!entry.rare),eligible=common.length?common:pool;
+  const oldest=Math.min(...eligible.map(entry=>recent.lastIndexOf(entry.key)));
+  choices=eligible.filter(entry=>recent.lastIndexOf(entry.key)===oldest);
+ }
+ return choices[Math.floor(random()*choices.length)]||{key:`${id}-fallback`,quote:'',verdict:EGG_CATALOG[id]?.name||''};
+}
 function canShowEgg(id,force=false){let e=S.easterEggs||(S.easterEggs=emptyEggState()),now=Date.now(),last=num(e.lastShown[id],0);return !!EGG_CATALOG[id]&&(force||(now-eggRuntime.lastAt>=45000&&now-last>=10*60000))}
-function commitShownEggs(ids,copyKeys,title=''){let e=S.easterEggs||(S.easterEggs=emptyEggState()),now=Date.now();for(const id of ids){e.discovered=[...new Set([...(e.discovered||[]),id])];e.lastShown[id]=now;e.recent=[...(e.recent||[]).filter(x=>x!==id),id].slice(-8)}e.recentCopyKeys=[...(e.recentCopyKeys||[]),...copyKeys].slice(-12);if(title){e.titles=[...new Set([...(e.titles||[]),title])];e.currentTitle=title}eggRuntime.lastAt=now;saveStore()}
-function showEasterEgg(id,data='',force=false,extras=[],title=''){if(S.settings.eggMuted)return false;if(!canShowEgg(id,force))return false;if(view==='question'&&session?.kind!=='exam')return showPracticeEgg(id,data,title);let body=$('#eggBody'),modal=$('#eggModal');if(!body||!modal)return false;let main=pickEggCopy(id),visibleExtras=consolidateEggCandidates(extras).filter(x=>x!==id).slice(0,2),extraCopies=visibleExtras.map(x=>({id:x,copy:pickEggCopy(x)})),meta=EGG_CATALOG[id];body.innerHTML=`<div class="egg-content"><div class="egg-icon">${meta.icon}</div>${main.quote?`<blockquote>${esc(main.quote)}</blockquote>`:''}<div class="egg-verdict">${esc(main.verdict)}</div>${data?`<div class="egg-data">${esc(data)}</div>`:''}${extraCopies.length||title?`<div class="egg-extra"><b>本场额外发现</b>${extraCopies.map(x=>`<span>${EGG_CATALOG[x.id].icon} ${esc(EGG_CATALOG[x.id].name)}</span>`).join('')}${title?`<span>👑 新称号：${esc(title)}</span>`:''}</div>`:''}</div>`;modal.classList.remove('hidden');commitShownEggs([id,...visibleExtras,title?'title':''].filter(Boolean),[main.key,...extraCopies.map(x=>x.copy.key)],title);return true}
+function commitShownEggs(ids,copyKeys,title=''){let e=S.easterEggs||(S.easterEggs=emptyEggState()),now=Date.now();for(const id of ids){e.discovered=[...new Set([...(e.discovered||[]),id])];e.lastShown[id]=now;e.recent=[...(e.recent||[]).filter(x=>x!==id),id].slice(-8)}e.recentCopyKeys=[...(e.recentCopyKeys||[]).filter(key=>!copyKeys.includes(key)),...copyKeys].slice(-12);if(title){e.titles=[...new Set([...(e.titles||[]),title])];e.currentTitle=title}eggRuntime.lastAt=now;saveStore()}
+function showEasterEgg(id,data='',force=false,extras=[],title=''){if(S.settings.eggMuted)return false;if(!canShowEgg(id,force))return false;if(view==='question'&&session?.kind!=='exam')return showPracticeEgg(id,data,title);let body=$('#eggBody'),modal=$('#eggModal');if(!body||!modal)return false;let main=pickEggCopy(id),visibleExtras=consolidateEggCandidates(extras).filter(x=>x!==id).slice(0,2),extraCopies=visibleExtras.map(x=>({id:x,copy:pickEggCopy(x)})),meta=EGG_CATALOG[id];body.innerHTML=`<div class="egg-content"><div class="egg-icon">${meta.icon}</div>${main.quote?`<blockquote>${esc(main.quote)}</blockquote>`:''}<div class="egg-verdict">${esc(main.verdict)}</div>${data?`<div class="egg-data">${esc(data)}</div>`:''}${extraCopies.length||title?`<div class="egg-extra"><b>本场额外发现</b>${extraCopies.map(x=>`<span>${EGG_CATALOG[x.id].icon} ${esc(EGG_CATALOG[x.id].name)}${x.id==='keenPair'?' · '+esc(x.copy.verdict):''}</span>`).join('')}${title?`<span>👑 新称号：${esc(title)}</span>`:''}</div>`:''}</div>`;modal.classList.remove('hidden');commitShownEggs([id,...visibleExtras,title?'title':''].filter(Boolean),[main.key,...extraCopies.map(x=>x.copy.key)],title);return true}
 function eggFamily(id){return id.startsWith('streak')?'streak':id.startsWith('wrong')?'wrong':id.startsWith('repeat')?'repeat':id}
 function consolidateEggCandidates(ids=[]){let rank={streak10:10,streak20:20,wrong3:3,wrong5:5,wrong10:10,repeat3:3,repeat5:5},best=new Map;for(const id of ids){let f=eggFamily(id),old=best.get(f);if(!old||(rank[id]||0)>(rank[old]||0))best.set(f,id)}return [...best.values()]}
 function eligibleTitle(){let e=S.easterEggs||(S.easterEggs=emptyEggState()),ag=S.aggregateStats||emptyAggregate(),seen=Object.keys(S.seen||{}).length,corrected=Object.values(S.wrong||{}).filter(x=>x.corrected).length,scores=(S.history||[]).slice(0,5).map(x=>x.score),title='初窥门径';if((ag.totalAnswers||0)>=100)title='渐入佳境';if(scores.filter(x=>x>=90).length>=3)title='胸有成竹';if((ag.totalAnswers||0)>=500&&corrected>=20)title='炉火纯青';if(seen>=400&&scores.length>=5&&scores.every(x=>x>=90))title='登峰造极';if(seen>=480&&scores.length>=5&&scores.every(x=>x>=95)&&corrected>=40)title='神人降临';return title!=='初窥门径'&&!(e.titles||[]).includes(title)?title:''}
@@ -980,6 +1030,7 @@ function checkTitleUnlocks(){let title=eligibleTitle();if(!title)return '';if(se
 function processAnswerEgg(item,correct,assisted,beforeWrong){if(assisted)return;let e=S.easterEggs||(S.easterEggs=emptyEggState());e.answerStreak=correct?{correct:num(e.answerStreak?.correct,0)+1,wrong:0}:{correct:0,wrong:num(e.answerStreak?.wrong,0)+1};let s=correct?e.answerStreak.correct:e.answerStreak.wrong,id='',w=S.wrong[item.q.id]||{},repeats=w.wrongTotal||0;if(correct&&(s===10||s===20))id=s===20?'streak20':'streak10';if(!correct&&[3,5,10].includes(s))id=s===10?'wrong10':s===5?'wrong5':'wrong3';if(!correct&&!id&&(repeats===3||repeats===5))id=repeats===5?'repeat5':'repeat3';if(correct&&beforeWrong>=3&&(w.corrected||w.independentCorrectStreak>=2))id='corrected';if(correct&&beforeWrong>0&&w.independentCorrectStreak===1&&w.lastWrong>0&&Date.now()-w.lastWrong>=86400000&&!e.discovered.includes('coldRecall'))id='coldRecall';if(session?.kind==='exam'&&session.finished){if(id)session._eggCandidates=[...(session._eggCandidates||[]),id];checkTitleUnlocks();return}if(id)showEasterEgg(id,id==='coldRecall'?'距上次答错已超过24小时':id.startsWith('repeat')?`本题累计答错 ${repeats} 次`:`当前连续${correct?'答对':'答错'} ${s} 题`);checkTitleUnlocks();maybeLateNight()}
 function maybeLateNight(){let h=window.BEIJING_CLOCK?.parts().hour??new Date(Date.now()+8*3600000).getUTCHours(),e=S.easterEggs||(S.easterEggs=emptyEggState()),now=Date.now();if((h>=23||h<3)&&now-num(e.lastNightAt,0)>7*86400000&&Math.random()<.08&&showEasterEgg('lateNight')){e.lastNightAt=now;saveStore()}}
 const milestoneDescriptions={
+ keenPair:'同一份完整试卷里，独立答对一对铸造或锻造的易混题',
  firstPaper:'独立完成并交回第一份完整试卷',singleSweep:'一场考试中至少十道单选全部答对',judgeSweep:'一场考试中至少十道判断全部答对',multiSweep:'一场考试中至少五道多选全部答对',
  firstRepair:'独立答对并移出第一道错题',deepRepair:'一道累计错过三次的题已补足答对次数',planRecall:'按今日计划独立回想起一道题',hundredAnswers:'累计完成一百次作答',fivePapers:'累计交回五份试卷'
 };
@@ -1028,10 +1079,45 @@ function showAnswer(){if(isActiveExam())return;let item=session.items[current];i
 function setConfidence(v){let item=session?.items[current];if(!item||item.checked||item.showExplanation||item.assisted||!['sure','hesitant','guess'].includes(v))return;item.confidence=v;item.confidencePhase='before';if(isActiveExam())saveSession(false);else saveStore();renderQuestion('preserve')}
 
 function sourceLinks(q){const seen=new Set(),refs=[...(q.sourceReferences||[]),...(objectiveAnalysis(q)?.references||[])].filter(r=>/^https:\/\/[^\s]+$/.test(r.url)&&!seen.has(r.url)&&seen.add(r.url));return refs.length?`<details class="research-sources"><summary>资料依据与支持范围（${refs.length}项）</summary>${refs.map(r=>`<p><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><small>${esc(r.date||'未标日期')}${r.support?' · '+esc(r.support):''}</small></p>`).join('')}</details>`:''}
+function comparisonSet(values){
+ return values.map(value=>value.normalize('NFKC').replace(/\s+/g,'')).sort();
+}
+function sameComparisonSet(a,b){
+ const left=comparisonSet(a),right=comparisonSet(b);
+ return left.length===right.length&&left.every((value,i)=>value===right[i]);
+}
+function comparisonQuestion(q){
+ const answerLabel=objectiveNeedsReview(q)?'按原题判分 · 待核验':'原题答案';
+ return `<p class="comparison-stem">${esc(displayText(q.stem))}</p><p class="comparison-answer"><span>${answerLabel}</span> <strong>${esc(q.answers.map(displayText).join('、'))}</strong></p>`;
+}
+function renderFormingComparisons(q){
+ if(!q||q.archivedEdition||isActiveExam())return '';
+ const links=window.FORMING_COMPARISONS?.lookup(q.bankId,q.sourceQuestionId);
+ if(!links?.length||!BANK_RUNTIME?.ctx)return '';
+ const rows=[];
+ for(const link of links){
+  const other=BANK_RUNTIME.ctx.byId.get(window.BANK_CORE.id(link.bankId,link.questionId));
+  if(!other)continue;
+  const shared=q.type!=='judge'&&other.type!=='judge'&&sameComparisonSet(q.options,other.options);
+  rows.push({other,note:link.note,shared,different:!sameComparisonSet(q.answers,other.answers)});
+ }
+ if(!rows.length)return '';
+ // Show identical choices with different keys first, independent of shuffled answer letters.
+ rows.sort((a,b)=>Number(b.shared&&b.different)-Number(a.shared&&a.different)||Number(b.shared)-Number(a.shared));
+ const label=question=>esc(question.bankName+' · '+question.originalLabel);
+ const options=rows.some(row=>row.shared)?`<p class="comparison-options">本题选项　${esc(q.options.map(displayText).join(' ／ '))}</p>`:'';
+ const comparisons=rows.map(({other,note,shared,different})=>`<li class="comparison-related" data-bank-id="${esc(other.bankId)}" data-question-id="${other.sourceQuestionId}">
+  <h4>${label(other)}</h4>${comparisonQuestion(other)}
+  ${shared?`<p class="comparison-pattern">${different?'选项相同，答案不同':'选项和答案相同'}</p>`:''}
+  <p class="comparison-note"><b>区分要点</b>　${esc(note)}</p></li>`).join('');
+ return `<details class="forming-comparisons"><summary>易混题对照 · ${rows.length} 题</summary>
+  <div class="comparison-body"><div class="comparison-current"><h4>本题 · ${label(q)}</h4>${comparisonQuestion(q)}${options}</div>
+  <ul>${comparisons}</ul></div></details>`;
+}
 function renderLibraryConnections(q){const a=objectiveAnalysis(q),bank=q.bankId||'hos_2026',rows=(a?.connections||[]).map(c=>({...c,q:ALL_Q.find(target=>(target.bankId||'hos_2026')===bank&&(target.sourceQuestionId||target.id)===c.questionId)})).filter(c=>c.q&&c.q.id!==q.id);if(!rows.length)return '';const reasons=[...new Set(rows.map(c=>c.reason))];return `<details class="library-connections"><summary>把前后知识连起来看 · ${rows.length}道相关题</summary>${reasons.map(reason=>`<p>${esc(reason)}</p><ul>${rows.filter(c=>c.reason===reason).map(c=>`<li><button class="btn small" onclick="reviewOne(${c.q.id})">${esc(c.q.originalLabel||'原题'+(c.q.sourceQuestionId||c.q.id))} · ${esc(displayText(c.q.stem).slice(0,100))}</button><small>${objectiveNeedsReview(c.q)?'待核验 · 原题标注：':'对照要点：'}${esc(c.q.answers.join('；'))}</small></li>`).join('')}</ul>`).join('')}</details>`}
 
 function blankProgress(items){let results=items.filter(x=>x.renderType==='fill'&&(x.q.type==='fill'||x.q.bankId==='sinotruk_culture_2025_official')).map(x=>gradeItem(x,x.answer)).filter(Boolean);if(!results.length)return '';let total=results.reduce((n,r)=>n+r.totalBlanks,0),right=results.reduce((n,r)=>n+r.correctBlanks,0);return `<div class="notice"><b>企业文化逐空成绩：${right}/${total}空 · ${Math.round(right/total*100)}%</b><p>每空1分，多空题保留部分分；上方分数为整题全对率，错题本按整题是否全对记录。</p></div>`}
-function renderStructuredExplanation(q,ex,correct,hideAnswer){const a=ex.analysis,pending=a.status!=='ready',judge=q.type==='judge';return `<div class="explanation structured-explanation">${pending?'<div class="notice danger-notice"><b>待核验 · 按原题答案判分</b><p>下方保留原题参考答案与资料缺口，不作为已经确认的标准结论。</p></div>':''}${pending?conflictComparison(q):''}${hideAnswer?'':`<div class="answer-box"><b>${pending?'原题资料对照':correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>${pending?'原题参考答案':'正确答案'}：${esc(ex.answers.join('；'))}</div></div>`}<h3>考点</h3><div class="analysis-block">${esc(a.topic)}</div><h3>${judge?(q.answers[0]==='对'?'为什么对':'错在哪里'):'选择依据'}</h3><div class="analysis-block">${esc(a.why)}</div>${judge&&ex.correction?`<h3>${pending?'改写建议与待核验内容':'正确表述'}</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!judge?`<h3>逐项辨析</h3><ul class="option-analysis analysis-block">${ex.opts.map(x=>`<li class="${pending?'source-uncertain':x.ok?'should-select':'should-skip'}"><b>${pending?(x.ok?'原题标注：选中':'原题标注：未选'):(x.ok?'本题应选':'本题不选')} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul>`:''}${renderLibraryConnections(q)}${sourceLinks(q)}${a.sourceKind==='official_document'?`<details class="source-note"><summary>正式题库来源与口径</summary><p>来源：${esc(a.sourceDocument)} · ${esc(q.originalLabel)} · 原文段落P${q.sourceParagraphs[0]}起。解析核对于${esc(a.reviewedAt)}。历史数量、相对时间和会议事项按所供2025题库口径理解。</p></details>`:''}${a.sourceKind==='original_bank'?`<details class="source-note"><summary>解析依据与适用范围</summary><p>依据：原题第${esc((a.sourcePages||[]).join('、'))}页及题库答案；解析整理于${esc(a.reviewedAt)}。厂内制度与参数仅按原题口径，现行版本未另获确认。${q.sourceNote?esc(q.sourceNote):''}</p></details>`:''}</div>`}
+function renderStructuredExplanation(q,ex,correct,hideAnswer){const a=ex.analysis,pending=a.status!=='ready',judge=q.type==='judge';return `<div class="explanation structured-explanation">${pending?'<div class="notice danger-notice"><b>待核验 · 按原题答案判分</b><p>下方保留原题参考答案与资料缺口，不作为已经确认的标准结论。</p></div>':''}${pending?conflictComparison(q):''}${hideAnswer?'':`<div class="answer-box"><b>${pending?'原题资料对照':correct===true?'✓ 回答正确':correct===false?'✗ 回答错误':'题目解析'}</b><div>${pending?'原题参考答案':'正确答案'}：${esc(ex.answers.join('；'))}</div></div>`}<h3>考点</h3><div class="analysis-block">${esc(a.topic)}</div><h3>${judge?(q.answers[0]==='对'?'为什么对':'错在哪里'):'选择依据'}</h3><div class="analysis-block">${esc(a.why)}</div>${renderFormingComparisons(q)}${judge&&ex.correction?`<h3>${pending?'改写建议与待核验内容':'正确表述'}</h3><div class="analysis-block correction-block">${esc(ex.correction)}</div>`:''}${!judge?`<h3>逐项辨析</h3><ul class="option-analysis analysis-block">${ex.opts.map(x=>`<li class="${pending?'source-uncertain':x.ok?'should-select':'should-skip'}"><b>${pending?(x.ok?'原题标注：选中':'原题标注：未选'):(x.ok?'本题应选':'本题不选')} · ${esc(x.text)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul>`:''}${renderLibraryConnections(q)}${sourceLinks(q)}${a.sourceKind==='official_document'?`<details class="source-note"><summary>正式题库来源与口径</summary><p>来源：${esc(a.sourceDocument)} · ${esc(q.originalLabel)} · 原文段落P${q.sourceParagraphs[0]}起。解析核对于${esc(a.reviewedAt)}。历史数量、相对时间和会议事项按所供2025题库口径理解。</p></details>`:''}${a.sourceKind==='original_bank'?`<details class="source-note"><summary>解析依据与适用范围</summary><p>依据：原题第${esc((a.sourcePages||[]).join('、'))}页及题库答案；解析整理于${esc(a.reviewedAt)}。厂内制度与参数仅按原题口径，现行版本未另获确认。${q.sourceNote?esc(q.sourceNote):''}</p></details>`:''}</div>`}
 function renderExplanation(q,ex,correct,hideAnswer=false){
  if(q.archivedEdition){
   const current=ALL_Q.find(row=>row.id===q.id);
@@ -1120,7 +1206,20 @@ function previousComparablePaper(){
  const banks=scope(current),mix=types(current);
  return S.history.slice(1).find(h=>h?.ids?.length===current.ids.length&&h.examMode===current.examMode&&scope(h)===banks&&types(h)===mix&&examCompletion(h).complete)||null;
 }
-function showExamEgg(score){if(!session?.items?.length||session.items.some(x=>!isQuestionComplete(x)))return;let id=scoreEggId(score),prev=previousComparablePaper(),delta=prev&&Number.isFinite(prev.score)?score-prev.score:null,data=`本次 ${score} 分${delta==null?'':`，较上次同类完整试卷${delta>=0?'+':''}${delta}分`}`,items=session?.items||[],half=Math.floor(items.length/2),first=items.slice(0,half),last=items.slice(half),rate=a=>a.length?a.filter(x=>x.correct).length/a.length:0,avg=analyzeQuestionTimes(items).avgMs,correct=items.length?items.filter(x=>x.correct).length/items.length:0;if(items.length>=10&&avg>0&&avg<3000&&correct<.5){id='rapidGuess';data=`平均每题 ${formatQTime(avg)}，正确率 ${Math.round(correct*100)}%`}else if(first.length>=5&&rate(last)-rate(first)>=.3)id='comeback';else if(prev&&(delta>=10||(prev.score<90&&score>=90)))id='improved';let extras=consolidateEggCandidates(session?._eggCandidates||[]);if(dualCraftEarned(items)&&!S.easterEggs.discovered.includes('dualCraft'))extras.unshift('dualCraft');let title=session?._eggTitleCandidate||eligibleTitle();closeEasterEgg();showEasterEgg(id,data,true,extras,title)}
+function solvedFormingPair(items){
+ const comparisons=window.FORMING_COMPARISONS;
+ if(!comparisons)return false;
+ const solved=new Set();
+ for(const item of items){
+  if(!item?.q||item.q.archivedEdition||!item.correct||item.assisted||item.confidence==='guess')continue;
+  const {bankId,sourceQuestionId}=item.q,links=comparisons.lookup(bankId,sourceQuestionId);
+  if(!links.length)continue;
+  if(links.some(link=>solved.has(link.bankId+'/'+link.questionId)))return true;
+  solved.add(bankId+'/'+sourceQuestionId);
+ }
+ return false;
+}
+function showExamEgg(score){if(!session?.items?.length||session.items.some(x=>!isQuestionComplete(x)))return;let id=scoreEggId(score),prev=previousComparablePaper(),delta=prev&&Number.isFinite(prev.score)?score-prev.score:null,data=`本次 ${score} 分${delta==null?'':`，较上次同类完整试卷${delta>=0?'+':''}${delta}分`}`,items=session?.items||[],half=Math.floor(items.length/2),first=items.slice(0,half),last=items.slice(half),rate=a=>a.length?a.filter(x=>x.correct).length/a.length:0,avg=analyzeQuestionTimes(items).avgMs,correct=items.length?items.filter(x=>x.correct).length/items.length:0;if(items.length>=10&&avg>0&&avg<3000&&correct<.5){id='rapidGuess';data=`平均每题 ${formatQTime(avg)}，正确率 ${Math.round(correct*100)}%`}else if(first.length>=5&&rate(last)-rate(first)>=.3)id='comeback';else if(prev&&(delta>=10||(prev.score<90&&score>=90)))id='improved';let extras=consolidateEggCandidates(session?._eggCandidates||[]);if(!S.settings.eggMuted&&!S.easterEggs.discovered.includes('keenPair')&&solvedFormingPair(items))extras.unshift('keenPair');if(dualCraftEarned(items)&&!S.easterEggs.discovered.includes('dualCraft'))extras.unshift('dualCraft');let title=session?._eggTitleCandidate||eligibleTitle();closeEasterEgg();showEasterEgg(id,data,true,extras,title)}
 function renderResult(c,score){view='result';let wrong=session.items.filter(x=>!x.correct),actualWrong=wrong.filter(x=>hasAnsweredValue(x.answer)),empty=wrong.filter(x=>!hasAnsweredValue(x.answer)),seenEmpty=empty.filter(x=>x.visited),unreached=empty.filter(x=>!x.visited),timing=analyzeQuestionTimes(session.items),total=num(session.totalActiveMs,0,86400000)||timing.totalActiveTime,avg=timing.avgMs;let byType={};for(const x of session.items){let t=typeName(x.renderType);byType[t]=byType[t]||[0,0];byType[t][1]++;if(x.correct)byType[t][0]++}let slow=[...session.items].sort((a,b)=>(b.timeMs||0)-(a.timeMs||0)),high=slow.filter(x=>timing.highIds.includes(x.q.id));session.highTimeItems=high;let timingRows=Object.entries(timing.typeTimes).map(([t,ms])=>`<div class="stat"><b>${formatQTime(ms)}</b><span>${t}平均</span></div>`).join('');app(`<div class="result-content"><div class="panel result-hero"><div class="score-ring" style="--pct:${score}%"><b>${score}分</b></div><div><h2 style="margin:0">${empty.length?`本卷尚未完成，继续 ${empty.length} 道待练题`:score>=90?'非常稳':score>=75?'整体不错':score>=60?'及格了，继续补弱项':'建议先刷错题再模拟'}</h2><p class="muted">答对 ${c}/${session.items.length} · 作答错误 ${actualWrong.length} 道进入错题本；看过未答 ${seenEmpty.length} 道、未到达 ${unreached.length} 道留在本场复盘</p><div class="result-grid">${Object.entries(byType).map(([t,v])=>`<div class="stat"><b>${v[0]}/${v[1]}</b><span>${t}</span></div>`).join('')}</div></div></div>
 ${blankProgress(session.items)}${empty.length?`<div class="notice">整题空白仍计零分，但不增加知识性错题或作答次数。<button class="btn small" onclick="startPendingPractice(true)">重练本场未答 ${empty.length} 题</button></div>`:''}<div class="section-title"><div><h2>本场分类复盘</h2><p>展开分类查看每道题。答对但没把握的，可以标记“蒙对”加入错题本。</p></div><div>${sessionBackButton()}<button class="btn" onclick="navHome()">回首页</button> ${examHistoryEntry(session.fromHistory?'all':historyCategory({examMode:session.mode,mode:session.title,questionType:session.questionType}))} ${wrongPaperButton()} <button class="btn primary" onclick="reviewCurrentSession()">回看本次答卷</button></div></div>${renderResultGroups(wrong)}
 
@@ -1280,7 +1379,7 @@ function gradedCard(item,i,key){
 function loadPaperExplanation(detail){
  if(view!=='gradedPaper'||detail.dataset.loaded)return;
  const item=session?.items[Number(detail.dataset.index)];if(!item)return;
- if(item.paperNote){detail.lastElementChild.innerHTML=snapshotExplanation(item,item.paperNote);detail.dataset.loaded='1';return}
+ if(item.paperNote){detail.lastElementChild.innerHTML=snapshotExplanation(item,item.paperNote)+renderFormingComparisons(item.q);detail.dataset.loaded='1';return}
  const ex=explain(item.q,item.renderType,item.fillLevel,item.fillVariantKey);
  ex.answers=itemAnswers(item);
  if(item.renderType==='fill'&&item.presentationSnapshot?.why)ex.summary=item.presentationSnapshot.why;
@@ -1434,8 +1533,11 @@ function restoreCrossBankSearch(){try{let url=new URL(location.href),search=url.
 
 function searchResultQuestions(){return searchPageRows.filter(q=>!BANK_RUNTIME||BANK_RUNTIME.isVisible(q))}
 function turnSearchPage(step){
+ // The result summary starts at the same position on every page. Scroll before
+ // replacing the cards so locating it doesn't lay out the entire incoming list.
+ $('.search-count')?.scrollIntoView({block:'start',behavior:'instant'});
  doSearch($('#searchInput').value,searchPage+step);
- const summary=$('.search-count');summary?.focus({preventScroll:true});summary?.scrollIntoView({block:'start'});
+ $('.search-count')?.focus({preventScroll:true});
 }
 function renderPracticeComplete(){
  if(!session||session.kind==='exam')return;stopTimerTicker();closeEasterEgg();view='practiceComplete';clearPracticeSnapshot();

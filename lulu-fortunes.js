@@ -160,11 +160,68 @@
 任务做完了，就让完成保持完成。
 有时候最好的下一步，是先好好睡觉。
 你可以认真，也可以轻松，两者并不冲突。
-愿你记得答案，也记得照顾自己。`
+愿你记得答案，也记得照顾自己。`,
+    closeReading:`噜噜把两道题摊在池边。选项没动，谁偷偷换了题干？
+碰见“主要作用”，我会追问一句：哪项最能说明它为什么装在这里？
+同样四个选项，先给题干取个小名。一个叫“问原因”，一个叫“问现象”。
+你说“这题我见过”，我就把橘子挪开，让你再看一眼那个“不”。
+多选还差一项的时候，挨个念念没选的两项，看谁说得通。
+判断题里多了个“均”字，我的橘子帽都跟着歪了。
+读到“属于”先找它归哪一类，读到“用于”再想它做什么事。
+有单位的选项，我喜欢把数字和单位一起念。漏掉后半句，味儿就变了。
+把最像的两道题并排放。你念出它们第一次读得不一样的地方，我听着。
+顺序一变，字母就搬家了。噜噜只帮你记选项里那几个字。
+你能给落选的那项写一句理由吗？我的橘子皮正好留了一小块空白。
+“通常”两个字值得给它让个座。等它坐稳，再看题干说到了哪一步。
+碰到连着两个否定词，先把整句话用顺口的话说一遍。
+两题都写“模”，先看材料这时是液态还是固态，再往下读。
+看到“原因”，就往前倒一格想。看到“结果”，再顺着工序往下走。
+这道多选收尾时，我替你读一遍题干。你替我看看每个勾都对得上吗？`,
+    poolside:`今天的小屋有两个座位：一个给你，一个给刚刚没想起来的那道题。
+你把答案讲给水里的噜噜听。它要是只会点头，就再追问它一句为什么。
+错题本翻到旧相识了？我把橘子盖在答案上，你和它重新打个招呼。
+看到一长串解析，我会先找一句能答上“刚才错在哪里”的话。
+把两道易混题想成池边的脚印。前面几步一样，最后哪一步拐了弯？
+我借你半片橘子皮当便签。地方不大，刚够写下那个漏看的词。
+一道判断改成你认同的说法，再念给我听，我的耳朵已经转过来了。
+午后的石头有两面，一面晒太阳，一面留凉。复习也给自己留个能停的地方。
+这颗橘子绕池漂了一圈。回到同一道题时，你还记得理由吗？
+讲到一半卡住就停在那儿，我把爪子按住这行，咱们从这儿接。
+错题里有两个眼熟的选项？一边口袋放一个，先讲左边为什么留下。
+学完想关小屋时，给明天的你留一道想重看的题，我来守着门。
+我的爪印盖歪了还能重盖。你把漏选的那一项单独再读一次也行。
+这一页字太挤，我就拿橘子压住下一行，一点一点往下读。
+如果只能带走一个词，你会带哪个？噜噜的帽子下面正好塞得下。
+水面上有个小泡泡，替我戳一下吧。今天的题先收到这里。`
   };
   const lines=[...new Set(Object.values(groups).flatMap(s=>s.split('\n').map(x=>x.trim()).filter(Boolean)))],KEY='shenrenliu_lulu_fortune_bag_v2';
   let bag=[],last=-1;
-  try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved?.size===lines.length&&Array.isArray(saved.bag)&&new Set(saved.bag).size===saved.bag.length&&saved.bag.every(n=>Number.isInteger(n)&&n>=0&&n<lines.length)){bag=saved.bag;last=saved.last;}}catch(_){}
-  function draw(){if(!bag.length){bag=Array.from({length:lines.length},(_,i)=>i);for(let i=bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]];}if(bag[bag.length-1]===last)[bag[0],bag[bag.length-1]]=[bag[bag.length-1],bag[0]];}last=bag.pop();try{localStorage.setItem(KEY,JSON.stringify({size:lines.length,bag,last}));}catch(_){}return lines[last];}
+  function shuffle(cards){
+    for(let i=cards.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [cards[i],cards[j]]=[cards[j],cards[i]];
+    }
+    return cards;
+  }
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY)||'null');
+    if(Number.isInteger(saved?.size)&&saved.size>0&&saved.size<=lines.length&&Array.isArray(saved.bag)&&new Set(saved.bag).size===saved.bag.length&&saved.bag.every(i=>Number.isInteger(i)&&i>=0&&i<saved.size)){
+      bag=saved.bag;
+      last=saved.last;
+      if(saved.size<lines.length){
+        for(let i=saved.size;i<lines.length;i++)bag.push(i);
+        shuffle(bag);
+      }
+    }
+  }catch(_){}
+  function draw(){
+    if(!bag.length){
+      bag=shuffle(Array.from({length:lines.length},(_,i)=>i));
+      if(bag[bag.length-1]===last)[bag[0],bag[bag.length-1]]=[bag[bag.length-1],bag[0]];
+    }
+    last=bag.pop();
+    try{localStorage.setItem(KEY,JSON.stringify({size:lines.length,bag,last}));}catch(_){}
+    return lines[last];
+  }
   window.LULU_FORTUNES={draw,count:lines.length};
 })();

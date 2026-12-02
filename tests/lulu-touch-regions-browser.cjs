@@ -250,20 +250,7 @@ async function checkHat(page, input, screen) {
     if (zone==='crown') {
       const move = await displacement(page,key+'pull',key+'reverse',x,y,'x');
       assert(move.dx >= 4,'dragging across the crown should displace its original texture '+JSON.stringify(move));
-      // A dimple in the middle should not open a notch beside the leaf root.
-      const outlineShift = await page.evaluate(key => {
-        function contour(frame,x) {
-          const pixels=window.luluTestFrames.get(key+frame);
-          for (let y=48;y<130;y++) {
-            const i=4*(y*512+x);
-            if (pixels[i]>150 && pixels[i]>pixels[i+1]+35 && pixels[i+2]<135) return y;
-          }
-          return 130;
-        }
-        const offsets=[285,295,305,315,325].map(x=>Math.abs(contour('press',x)-contour('rest',x)));
-        return offsets.sort((a,b)=>a-b)[2];
-      },key);
-      assert(outlineShift <= 8,'pressing below the crown must keep the distant contour intact '+outlineShift);
+
     }
     await input.up();
     assert.equal(await portrait.getAttribute('data-touch-phase'),'released');
@@ -278,6 +265,166 @@ async function checkHat(page, input, screen) {
   await input.down(35,50);
   assert.equal(await portrait.getAttribute('data-touch-part'),null,'empty space above the left ear is outside the cap');
   await input.up();
+}
+
+async function penInput(page) {
+  const rect=await page.locator(scene).boundingBox();
+  const cdp=await page.context().newCDPSession(page);
+  function send(type,x,y,force) {
+    return cdp.send('Input.dispatchMouseEvent',{
+      type,x:rect.x+x*rect.width/512,y:rect.y+y*rect.height/512,
+      button:type==='mouseMoved'?'none':'left',buttons:type==='mouseReleased'?0:1,
+      clickCount:type==='mouseMoved'?0:1,pointerType:'pen',force,tiltX:28,tiltY:12
+    });
+  }
+  let last;
+  return {
+    down(x,y) { last=[x,y];return send('mousePressed',x,y,.36); },
+    move(x,y) { last=[x,y];return send('mouseMoved',x,y,.92); },
+    up() { return send('mouseReleased',...last,0); }
+  };
+}
+
+async function crownSource(page) {
+  await page.evaluate(async () => {
+    const head=document.querySelector('#luluHomeButton .lulu-head');
+    const url=getComputedStyle(head).backgroundImage.match(/url\(["']?(.*?)["']?\)/)[1];
+    const img=new Image();img.src=url;await img.decode();
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0,512,512,0,0,512,512);
+    window.crownReferencePixels=ctx.getImageData(0,0,512,512).data;
+  });
+}
+
+// Compare both the source alpha and what was actually composited over the site's
+// theme. Scan every column of the crown and every originally solid interior pixel,
+// including areas temporarily covered by the green leaf in the composed image.
+async function crownIntegrity(page,rest,current) {
+  return page.evaluate(({rest,current})=>{
+    const reference=window.crownReferencePixels;
+    const render=document.querySelector('.lulu-cap-surface').getContext('2d').getImageData(0,0,512,512).data;
+    const before=window.luluTestFrames.get(rest), after=window.luluTestFrames.get(current);
+    const pixel=(x,y)=>4*(512*y+x);
+    function orange(im,k) { return im[k+3]>140 && im[k]>120 && im[k]>im[k+1]+25 && im[k+1]>im[k+2]+18; }
+    function green(im,k) { return im[k+1]>im[k]+7 && im[k+1]>im[k+2]+13; }
+    function material(im,k) { return im[k]>im[k+2]+15 || green(im,k); }
+    // Three consecutive orange rows reject loose semi-transparent sprout hairs.
+    function orangeTop(im,x) {
+      for(let y=34;y<154;y++){
+        const k=pixel(x,y);
+        if(orange(im,k)&&orange(im,k+2048)&&orange(im,k+4096))return y;
+      }
+      return null;
+    }
+    // Trace the actual stalk down from its green upper portion. Detached green
+    // fringes baked into the static head cannot stand in for a connected stem.
+    const stalk=new Uint8Array(512*125),queue=[];
+    function visit(x,y){
+      if(x<185||x>369||y<0||y>=125)return;
+      const p=512*y+x;
+      if(stalk[p]||!green(after,4*p))return;
+      stalk[p]=1;queue.push(p);
+    }
+    for(let y=0;y<34;y++)for(let x=202;x<272;x++)visit(x,y);
+    for(let i=0;i<queue.length;i++){
+      const x=queue[i]%512,y=Math.floor(queue[i]/512);
+      visit(x-1,y);visit(x+1,y);visit(x,y-1);visit(x,y+1);
+    }
+    let checked=0,scanWidth=0,worstDrop=0,missing=0,background=0,rootColumns=0,alphaError=0;
+    // Check the full antialiased outline, not just the first solid row. This
+    // also detects duplicated silhouettes and enclosed transparent islands.
+    for(let y=0;y<190;y++)for(let x=0;x<512;x++){
+      const a=pixel(x,y)+3;
+      alphaError=Math.max(alphaError,Math.abs(render[a]-reference[a]));
+    }
+    for(let x=16;x<497;x++){
+      const top=orangeTop(reference,x);
+      if(top===null)continue;
+      scanWidth++;
+      let actual=top;
+      while(actual<177&&render[pixel(x,actual)+3]<160)actual++;
+      worstDrop=Math.max(worstDrop,actual-top);
+      const viewTop=orangeTop(before,x);
+      for(let y=top+6;y<185;y++){
+        const k=pixel(x,y);
+        if(reference[k+3]<225)continue;
+        checked++;
+        if(render[k+3]<155)missing++;
+        if(viewTop!==null && y>=viewTop+6 && material(before,k) && !material(after,k))background++;
+      }
+      if(x<225||x>261)continue;
+      // Count independent columns where the green stalk actually meets the peel.
+      for(let y=37;y<103;y++){
+        const k=pixel(x,y);
+        if(!stalk[k/4]||!stalk[k/4-512])continue;
+        let joined=false;
+        for(let dy=1;dy<=4&&!joined;dy++){
+          for(let dx=-1;dx<=1;dx++)if(orange(after,pixel(x+dx,y+dy))){joined=true;break;}
+        }
+        if(joined){rootColumns++;break;}
+      }
+    }
+    return {checked,scanWidth,worstDrop,missing,background,rootColumns,alphaError};
+  },{rest,current});
+}
+
+async function crownGestures(page,kind,theme) {
+  const portrait=page.locator(scene);
+  await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+  await portrait.scrollIntoViewIfNeeded();
+  await page.addStyleTag({content:
+    '#luluHomeButton :is(.lulu-look,.lulu-nod,.lulu-head){transform:none!important;animation:none!important;transition:none!important} '+
+    '#luluHomeButton .lulu-sprout>span{animation:none!important}'});
+  await crownSource(page);
+  const input=kind==='pen'?await penInput(page):await pointer(page,kind==='touch');
+  const key='crown-'+kind+'-'+theme;
+  await frame(page,key,'neutral');
+  let maxAlphaError=0,maxDrop=0,minConnection=Infinity;
+  function verify(result,x,y,name) {
+    const detail=JSON.stringify({kind,theme,x,y,name,...result});
+    assert(result.checked>24000 && result.scanWidth>330,'crown scan coverage '+detail);
+    assert(result.alphaError<=2 && result.worstDrop<=5 && result.missing===0 && result.background===0,
+      'the peel must not expose the background along its crown or inside the shell '+detail);
+    assert(result.rootColumns>=3,'the separately rendered stem must meet the original peel '+detail);
+    maxAlphaError=Math.max(maxAlphaError,result.alphaError);maxDrop=Math.max(maxDrop,result.worstDrop);
+    minConnection=Math.min(minConnection,result.rootColumns);
+  }
+  for(const [index,[x,y]] of [[306,75],[258,70],[344,94],[166,96]].entries()){
+    await page.evaluate(()=>document.addEventListener('pointerdown',event=>{window.crownInputType=event.pointerType},{once:true,capture:true}));
+    await input.down(x,y);
+    assert.equal(await page.evaluate(()=>window.crownInputType),kind);
+    assert.equal(await portrait.getAttribute('data-cap-zone'),'crown','crown grip '+[x,y]);
+    await portrait.locator('.lulu-cap-surface').waitFor({state:'visible'});
+    for(const [name,dx,dy] of [['down',18,123],['outward',86,110],['reverse',-80,-28]]){
+      await input.move(x+dx,y+dy);
+      await page.waitForTimeout(160);
+      const id=index+'-'+name;
+      await frame(page,key,id);
+      verify(await crownIntegrity(page,'neutral',id),x,y,name);
+    }
+    const box=[x-20,y+4,40,33];
+    const change=await difference(page,index+'-outward',index+'-reverse',box);
+    assert(change>.7,'peel texture must still respond in opposite directions '+[kind,theme,x,y,change]);
+    await input.up();
+    if(index===0) {
+      await frame(page,key,'first-release');
+      verify(await crownIntegrity(page,'neutral','first-release'),x,y,'rebound');
+    }
+    await page.locator(scene+'[data-touch-part]').waitFor({state:'detached'});
+  }
+  return {maxAlphaError,maxDrop,minConnection};
+}
+
+const crownDevices=[['touch',390],['pen',768],['mouse',1366]];
+async function checkCrownCases(browser) {
+  const entry=root===path.resolve('.')?'/':JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8')).page;
+  for(const [kind,width] of crownDevices)for(const theme of ['light','dark']){
+    const page=await home(browser,{width,mobile:kind==='touch',scale:2,entry});
+    try { console.log(kind,theme,await crownGestures(page,kind,theme)); }
+    finally { await page.close(); }
+  }
+  console.log('PASS 帽顶四个近边缘抓点的长拖与反向；逐列轮廓、帽内透明度、实际背景、叶根连接与橘皮纹理；六种输入和主题组合。');
 }
 
 async function checkPortraitHover(page) {
@@ -437,6 +584,7 @@ async function regionChecks(browser, width, mobile, entry = '/') {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   try {
+    if(process.argv.includes('--crown'))return await checkCrownCases(browser);
     for (const width of [320,390,430,768,1366]) await regionChecks(browser, width, width < 600);
     if (root !== path.resolve('.')) {
       const release = JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8'));
@@ -445,5 +593,7 @@ async function main() {
     console.log('PASS 五种屏宽及固定版本的双颊拖动、帽冠与三侧帽沿的分区形变和回弹、局部触碰、减少动态及清理。');
   } finally { await browser.close(); }
 }
+
+module.exports={frame,difference,pointer,penInput,crownGestures};
 
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -142,6 +142,12 @@ jobs:
       - name: Test local touch deformation and release
         timeout-minutes: 4
         run: node tests/lulu-touch-regions-browser.cjs
+      - name: Test ear contours during drags
+        run: |
+          node tests/lulu-ear-rendering-browser.cjs
+          node tests/lulu-secondary-regions-browser.cjs
+      - name: Test the orange cap against the page background
+        run: node tests/lulu-touch-regions-browser.cjs --crown
       - name: Test exam history and practice sessions
         run: |
           node tests/exam-history-browser.cjs

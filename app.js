@@ -1400,10 +1400,19 @@ function readingKey(){return reviewExamKey(session?.paperId,session?.resultTime)
 function readPlaces(){try{return JSON.parse(localStorage.getItem('shenrenliu_exam_reading_v1')||'{}')||{}}catch{return {}}}
 function saveReadingPlace(){
  clearTimeout(reviewScrollTimer);reviewScrollTimer=null;
- if(view!=='gradedPaper'||!readingKey())return;
- const cards=$$('.graded-card');if(!cards.length)return;
- const header=$('.graded-toolbar')?.getBoundingClientRect().bottom||0;
- const card=cards.find(e=>e.getBoundingClientRect().bottom>header+8)||cards[cards.length-1],index=Number(card.id.slice(7));
+ if(view!=='gradedPaper'||!session?.items.length||!readingKey())return;
+ const top=($('.graded-toolbar')?.getBoundingClientRect().bottom||0)+8;
+ // Cards are in paper order. A pause near the end of a long paper should
+ // measure only a few borders before recording the exact reading position.
+ let first=0,last=session.items.length-1;
+ while(first<last){
+  const mid=Math.floor((first+last)/2),candidate=document.getElementById('graded-'+mid);
+  if(!candidate)return;
+  if(candidate.getBoundingClientRect().bottom<=top)first=mid+1;
+  else last=mid;
+ }
+ const index=first,card=document.getElementById('graded-'+index);
+ if(!card)return;
  const places=readPlaces(),key=readingKey();
  places[key]={index,offset:card.getBoundingClientRect().top,open:$$('.graded-explanation[open]').map(d=>Number(d.dataset.index))};
  places[key].updatedAt=Date.now();

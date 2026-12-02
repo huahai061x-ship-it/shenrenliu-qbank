@@ -51,6 +51,18 @@ const root=path.resolve('dist'),origin='https://history.test';
   await page.locator('#graded-16 .graded-explanation summary').click();
   await page.locator('#graded-16').evaluate(e=>e.scrollIntoView());
   await page.waitForTimeout(220);
+  const positionReads=await page.evaluate(()=>{
+   const original=Element.prototype.getBoundingClientRect;
+   let reads=0;
+   Element.prototype.getBoundingClientRect=function(){
+    if(this.classList.contains('graded-card'))reads++;
+    return original.call(this);
+   };
+   try{window.dispatchEvent(new Event('pagehide'));}
+   finally{Element.prototype.getBoundingClientRect=original;}
+   return reads;
+  });
+  assert(positionReads>0 && positionReads<=Math.ceil(Math.log2(data.ids.length))+1,'scroll bookmark must use bounded layout reads');
   await page.reload();await ready();
   await page.evaluate(()=>{openLuluRoom();openLuluPage('history')});
   assert.equal(await page.locator('.history-list li').count(),1);

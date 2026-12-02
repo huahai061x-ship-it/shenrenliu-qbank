@@ -60,6 +60,8 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
   let actionIndex=0, actionTimer, handlers;
   function play(){
     if(!stage?.isConnected || document.hidden || stage.hasAttribute('data-action'))return;
+    if(stage.dataset.touchPhase==='pressed'||stage.dataset.touchPhase==='dragging')return;
+    if(stage.dataset.touchPhase==='released')handlers?.suspend();
     const action=actions[actionIndex];
     actionIndex=(actionIndex+1)%actions.length;
     stage.dataset.action=action;
@@ -68,12 +70,14 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     if(bubble)bubble.dataset.userSpeech='';
     const status=document.querySelector('#luluActionStatus');
     if(status)status.textContent=descriptions[action]+line;
-    actionTimer=setTimeout(()=>{stage?.removeAttribute('data-action');actionTimer=null},800);
+    actionTimer=setTimeout(stopPreset,800);
   }
-  function clearActivity(){
-    handlers?.suspend();
+  function stopPreset(){
     clearTimeout(actionTimer);actionTimer=null;
     stage?.removeAttribute('data-action');
+  }
+  function clearActivity(){
+    handlers?.suspend();stopPreset();
     document.querySelector('#luluSpeech')?.removeAttribute('data-user-speech');
   }
   // The atlas stores the original 512px head at its top left. These contours follow the
@@ -115,6 +119,19 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     rowOffsets[row]=index;
     index+=1+3*silhouette.charCodeAt(index);
   }
+  // The browser decides whether a touch can scroll before pointermove fires.
+  // Reserve dragging on painted parts only, using the portrait's existing alpha runs.
+  function gestureSurface(){
+    let d='';
+    for(let y=0;y<128;y++){
+      const offset=rowOffsets[y],end=offset+1+silhouette.charCodeAt(offset)*3;
+      for(let i=offset+1;i<end;i+=3){
+        const left=silhouette.charCodeAt(i),right=silhouette.charCodeAt(i+1);
+        d+='M'+left+' '+y+'h'+(right-left)+'v1H'+left+'z';
+      }
+    }
+    return '<svg class="lulu-gesture-surface" viewBox="0 0 128 128" aria-hidden="true" focusable="false" fill="transparent"><path d="'+d+'"/><ellipse cx="63" cy="121.5" rx="57.25" ry="6"/></svg>';
+  }
   function portraitPixel(x,y){
     if(x<0 || y<0 || x>=512 || y>=512)return null;
     const row=rowOffsets[Math.floor(y/4)],count=silhouette.charCodeAt(row),col=Math.floor(x/4);
@@ -134,14 +151,14 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
   function locatePart(point){
     const {x,y,stageX,stageY}=point,pixel=portraitPixel(x,y);
     // The front ripple crosses the lowest visible pixels. The rest lies beside the torso.
-    const water=stageY>465 && stageY<512 && Math.abs(stageX-252)<229;
+    const water=((stageX-252)/229)**2+((stageY-486)/24)**2<1;
     if(water && (stageY>498 || !portraitPixel(stageX,stageY)))return 'water';
     const cap=window.LULU_CHEEKS?.capZone?.(x,y);
     if(stageY>448 && portraitPixel(stageX,stageY) && !(pixel && cap==='lower-rim'))return 'body';
     if(!pixel)return null;
     if(pixel==='leaf')return 'leaf';
-    if(y<175 && ((x-73)/27)**2+((y-142)/34)**2<1)return 'left-ear';
-    if(y<175 && ((x-426)/27)**2+((y-142)/34)**2<1)return 'right-ear';
+    const ear=window.LULU_CHEEKS?.earPart?.(x,y);
+    if(ear)return ear;
     if(cap)return 'cap';
     const eyeSide=x<246?'left':'right';
     if(Math.hypot((x-(eyeSide==='left'?157:337))/34,(y-239)/28)<1)return eyeSide+'-eye';
@@ -154,11 +171,11 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
 
   // Spring coordinates are force along screen X/Y and pressure into the portrait. Contact
   // stays pinned to the original part; velocity survives a reversal or release.
-  function touchMotion(scene,capSurface){
+  function touchMotion(scene,surfaces){
     let frame=0,lastTime=0,part=null,origin,lastMove=0,dragVX=0,dragVY=0;
     const position=[0,0,0],velocity=[0,0,0],target=[0,0,0];
     function property(key,value,unit=''){scene.style.setProperty('--lulu-touch-'+key,value.toFixed(3)+unit)}
-    function paint(drawPeel=true){
+    function paint(drawSurface=true){
       const [x,y,depth]=position,side=part==='left-ear'?-1:1;
       const cheek=part?.endsWith('cheek'),ear=part?.endsWith('ear');
       let tilt=0,nod=0,leaf=0,skinX=0,skinY=0,skinRoll=0,squeeze=1;
@@ -166,7 +183,10 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       if(part==='leaf'){
         // Torque about the stem depends on where the finger grips the leaf.
         const leverX=(origin.x-246)/80,leverY=(origin.y-58)/55;
-        leaf=12*depth+28*(leverX*y-leverY*x)+8*x; tilt=1.6*x; nod=depth*.35;
+        const torque=12*depth+28*(leverX*y-leverY*x)+8*x;
+        // The long tip clears the portrait's top edge even during the idle sway.
+        const limit=torque<0?11:34;
+        leaf=limit*Math.tanh(torque/limit);tilt=1.6*x;nod=depth*.35;
       }else if(part==='cap'){
         const nearStem=Math.max(0,1-((origin.x-248)/120)**2-((origin.y-57)/112)**2);
         const stem=nearStem*nearStem;
@@ -175,11 +195,10 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
         leaf=stem*(13*x-7*y+4*depth);
         tilt=.45*x;nod=.20*depth+.12*y;
         skinX=2.8*x;skinY=1.2*depth+2*y;squeeze=1-.092*depth;
-        if(drawPeel)capSurface()?.paint(x,y,depth);
+        if(drawSurface)surfaces()?.cap?.paint(x,y,depth);
       }else if(ear){
-        tilt=side*2.7*depth+3*x;nod=.55*depth+.85*y;
-        skinX=-side*.6*depth+1.8*x;skinY=1.4*y+.65*depth;skinRoll=side*14*depth+12*x-side*9*y;
-        squeeze=1-.135*depth;
+        tilt=side*.85*depth+1.2*x;nod=.22*depth+.4*y;
+        if(drawSurface)surfaces()?.ear?.paint(side,x,y,depth);
       }else if(part==='nose'){
         tilt=1.7*x;nod=-.8*depth+1.25*y;skinX=2.9*x;skinY=2.15*y-.8*depth;squeeze=1-.095*depth;
       }else if(part?.endsWith('-eye')){
@@ -224,7 +243,8 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     }
     function wake(){if(!frame){lastTime=performance.now();frame=requestAnimationFrame(tick)}}
     function clear(){
-      if(part==='cap')capSurface()?.reset();
+      if(part==='cap')surfaces()?.cap?.reset();
+      if(part?.endsWith('-ear'))surfaces()?.ear?.reset();
       cancelAnimationFrame(frame);frame=0;part=null;dragVX=dragVY=0;
       scene.style.removeProperty('--lulu-cap-stem-x');scene.style.removeProperty('--lulu-cap-stem-y');
       position.fill(0);velocity.fill(0);target.fill(0);
@@ -234,7 +254,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       clear();part=next;origin=point;position[2]=.47;target[2]=1;
       if(part==='cap'){
         lastMove=performance.now();target[2]=.72+.56*(pressure>0?pressure:.5);
-        capSurface()?.press(point.x,point.y,scene.dataset.capZone);
+        surfaces()?.cap?.press(point.x,point.y,scene.dataset.capZone);
       }
       const localX=point.x/512*100,localY=point.y/512*100;
       scene.style.setProperty('--lulu-contact-x',localX+'%');scene.style.setProperty('--lulu-contact-y',localY+'%');
@@ -272,7 +292,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
   function bindPortrait(button){
     const scene=stage,gaze=scene.querySelector('.lulu-gaze');
     const hint=document.querySelector('#luluTouchHint'),hintText=hint?.textContent;
-    const status=document.querySelector('#luluActionStatus'),motion=touchMotion(scene,()=>cheeks?.cap),listeners=[];
+    const status=document.querySelector('#luluActionStatus'),motion=touchMotion(scene,()=>cheeks),listeners=[];
     let contact,frame=0,returnTimer,reboundTimer,hintTimer,point,cheeks;
     function on(type,handler,options){
       button.addEventListener(type,handler,options);
@@ -357,9 +377,11 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       const geometry=measure(),p=coordinates({x:event.clientX,y:event.clientY},geometry);
       if(!p)return;
       const part=locatePart(p);
+      if(!part && event.pointerType==='touch')return;
       clearTouch();setHover(null);
       contact={id:event.pointerId,geometry,p,part};
       if(part){
+        if(scene.hasAttribute('data-action'))stopPreset();
         button.setPointerCapture?.(event.pointerId);
         scene.dataset.touchPart=part;scene.dataset.touchPhase='pressed';scene.dataset.pressed='';
         let description=touchText[part];
@@ -454,6 +476,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
         }
       }
       stage.prepend(picture);
+      stage.insertAdjacentHTML('beforeend',gestureSurface());
     }
     if('IntersectionObserver' in window){
       const current=stage;

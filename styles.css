@@ -467,11 +467,15 @@ details[open]>.question-preferences-body,details[open]>.confidence-box{animation
 }
 .lulu-play-button:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-radius:10px}
 #luluActionStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#luluHomeButton{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:none}
+#luluHomeButton{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.lulu-gesture-surface{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  .lulu-scene[data-live] .lulu-gesture-surface{touch-action:none}
+  .lulu-scene[data-live] .lulu-gesture-surface>*{pointer-events:fill;touch-action:none}
+}
 .lulu-gaze{position:absolute;left:23.828125%;top:40.625%;width:48.828125%;height:11.71875%;display:block;pointer-events:none;opacity:0}
 .lulu-scene[data-gaze="active"] .lulu-gaze{opacity:1}
 .lulu-scene[data-gaze="returning"] .lulu-gaze{opacity:0;transition:opacity .16s ease-out}
-@media(prefers-reduced-motion:reduce){#luluHomeButton{touch-action:manipulation}}
 .lulu-iris{transform:translate(var(--lulu-eye-x,0px),var(--lulu-eye-y,0px))}
 .lulu-scene[data-gaze="returning"] .lulu-iris{transition:transform .14s ease-out}
 
@@ -495,7 +499,7 @@ details[open]>.question-preferences-body,details[open]>.confidence-box{animation
   0%,100%{transform:none}27%,52%{transform:rotate(-10deg)}76%{transform:rotate(3deg)}
 }
 @keyframes lulu-play-leaf{
-  0%,100%{transform:none}20%{transform:rotate(25deg)}43%{transform:rotate(-17deg)}67%{transform:rotate(11deg)}
+  0%,100%{transform:none}20%{transform:rotate(25deg)}43%{transform:rotate(-11deg)}67%{transform:rotate(11deg)}
 }
 @keyframes lulu-play-dip{
   0%,100%{transform:none}35%,48%{transform:translateY(11%) scale(1.02,.93)}75%{transform:translateY(-2%)}
@@ -989,8 +993,8 @@ html :is(button,summary,[role="button"]):focus-visible {outline:2px solid var(--
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html[data-nav-style="glass"] .quick-nav {
       background: linear-gradient(160deg, transparent 35%, var(--glass-wash)), var(--glass-fill);
-      -webkit-backdrop-filter: saturate(120%) blur(10px);
-      backdrop-filter: saturate(120%) blur(10px);
+      -webkit-backdrop-filter: saturate(120%) blur(6px);
+      backdrop-filter: saturate(120%) blur(6px);
     }
   }
   html[data-nav-style="glass"] .quick-nav::before {
@@ -1212,13 +1216,18 @@ html .btn.history-entry{color:var(--hero-blue);background:var(--ice-face);border
  background:radial-gradient(ellipse 56% 6px at 32% 0,var(--entry-sheen),transparent),
             radial-gradient(ellipse 36% 4px at 80% 100%,var(--entry-sheen),transparent),
             var(--entry-tint);
+ /* Each button sits on its own painted card. Its gradients supply the glass
+    highlights without sampling a second background layer during scrolling. */
  box-shadow:inset 0 1px 0 var(--entry-rim),0 2px 4px -1px var(--entry-shadow);
- -webkit-backdrop-filter:blur(1px);
- backdrop-filter:blur(1px);
 }
 .home-content .mode-grid .mode-card>.btn::after {
  content:"";width:.42em;height:.42em;border:solid currentColor;border-width:1.5px 1.5px 0 0;
  transform:rotate(45deg);
+}
+/* A modal owns pointer input. Hold the portrait's ambient loop at its current
+   frame until the overlay closes, independently of the dialog's own controls. */
+body:has(.modal:not(.hidden, [hidden]), dialog:modal) #luluHomeButton .lulu-scene[data-live] {
+ --lulu-play:paused;
 }
 @media(hover:hover) {
  /* Keep the hit area stationary when a pointer rests on its top edge. */
@@ -1228,14 +1237,12 @@ html .btn.history-entry{color:var(--hero-blue);background:var(--ice-face);border
 @media (prefers-reduced-transparency:reduce) {
  .home-content .mode-grid .mode-card>.btn {
    --entry-tint:var(--entry-solid);--entry-hover:var(--entry-solid);
-   -webkit-backdrop-filter:none;backdrop-filter:none;
  }
 }
 @media (prefers-contrast:more), (forced-colors:active) {
  .home-content .mode-grid .mode-card>.btn:not(:disabled) {
    --entry-hover:var(--entry-solid);
    background:var(--entry-solid);border-color:currentColor;box-shadow:none;
-   -webkit-backdrop-filter:none;backdrop-filter:none;
  }
 }
 @media(min-width:601px) {
@@ -1285,14 +1292,15 @@ html .btn.history-entry{color:var(--hero-blue);background:var(--ice-face);border
   #luluHomeButton.lulu-button .lulu-scene[data-live][data-touch-part="cap"] .lulu-sprout{transform:translate(var(--lulu-cap-stem-x,0%),var(--lulu-cap-stem-y,0%)) rotate(var(--lulu-touch-leaf,0deg))}
   #luluHomeButton.lulu-button .lulu-scene[data-live][data-touch-part="body"] .lulu-figure{transform:translate(var(--lulu-touch-body-x,0%),var(--lulu-touch-body-y,0%))}
   #luluHomeButton .lulu-scene[data-touch-part] .lulu-touch-skin{position:absolute;inset:0;pointer-events:none;mask-image:radial-gradient(ellipse var(--skin-width) var(--skin-height) at var(--skin-cx) var(--skin-cy),#000 30%,transparent 99%);-webkit-mask-image:radial-gradient(ellipse var(--skin-width) var(--skin-height) at var(--skin-cx) var(--skin-cy),#000 30%,transparent 99%)}
-  #luluHomeButton .lulu-scene:is([data-touch-part="nose"],[data-touch-part="cap"],[data-touch-part="forehead"],[data-touch-part$="-ear"]) .lulu-touch-skin{display:block}
+  #luluHomeButton .lulu-scene:is([data-touch-part="nose"],[data-touch-part="cap"],[data-touch-part="forehead"]) .lulu-touch-skin{display:block}
   #luluHomeButton .lulu-scene[data-cap-deformed][data-touch-part="cap"] .lulu-touch-skin{display:none}
   .lulu-touch-skin>i{position:absolute;inset:0;background:var(--lulu-texture) no-repeat 0 0/153.125% 137.109375%;transform-origin:var(--skin-cx) var(--skin-cy);transform:translate(var(--lulu-touch-skin-x,0%),var(--lulu-touch-skin-y,0%)) rotate(var(--lulu-touch-skin-roll,0deg)) scaleY(var(--lulu-touch-squeeze,1))}
   .lulu-scene[data-touch-part="nose"]{--skin-width:19%;--skin-height:12%;--skin-cx:48%;--skin-cy:65%}
   .lulu-scene[data-touch-part="forehead"]{--skin-width:10%;--skin-height:7%;--skin-cx:var(--lulu-contact-x);--skin-cy:var(--lulu-contact-y)}
+  #luluHomeButton .lulu-scene[data-touch-part="forehead"] .lulu-touch-skin>i{
+    background:radial-gradient(ellipse var(--skin-width) var(--skin-height) at var(--skin-cx) var(--skin-cy),rgba(161,84,19,.17),transparent 90%);
+  }
   .lulu-scene[data-touch-part="cap"]{--skin-width:15%;--skin-height:10%;--skin-cx:var(--lulu-contact-x);--skin-cy:var(--lulu-contact-y)}
-  .lulu-scene[data-touch-part$="-ear"]{--skin-width:4.8%;--skin-height:5.8%;--skin-cy:28%}
-  .lulu-scene[data-touch-part="left-ear"]{--skin-cx:14.2%}.lulu-scene[data-touch-part="right-ear"]{--skin-cx:83%}
   #luluHomeButton .lulu-scene[data-touch-part]:not([data-touch-part="nose"]) .lulu-mouth>span{transform:none}
   #luluHomeButton .lulu-scene[data-live]:is([data-touch-part="water"],[data-touch-part="body"]) .lulu-touch-ripple{
     display:block;position:absolute;z-index:3;left:var(--lulu-water-x);top:var(--lulu-water-y);width:29%;height:5%;

@@ -4,6 +4,72 @@
   const cheekX={left:120,right:384}, cheekY=334;
   const radiusX=93,radiusY=78;
   function innerRim(y){return 61+.0029*(y-326)**2+.13*Math.max(0,y-352);}
+  // The exposed ear meets the hood along a diagonal. Points on this line stay
+  // fixed; the farther rim and the darker inner bowl move as one piece.
+  const earRootY=140,earSlope=.70;
+  function earRootX(side){return side<0?75:424;}
+  function earPart(x,y){
+    if(y<110 || y>174)return null;
+    const side=x<249?-1:1;
+    const outside=side*(x-earRootX(side))-earSlope*(y-earRootY);
+    if(outside< -2 || Math.abs(x-(side<0?73:426))>27)return null;
+    return side<0?'left-ear':'right-ear';
+  }
+  function createEar(head,stage,atlas){
+    let canvas,ctx,side,clip,unavailable=false;
+    function reset(){
+      if(canvas)canvas.hidden=true;
+      if(stage.hasAttribute('data-ear-deformed')){
+        head.style.removeProperty('background-image');delete stage.dataset.earDeformed;
+      }
+      side=0;
+      unavailable=false;
+    }
+    function prepare(next){
+      if(!canvas){
+        if(!head || typeof Path2D!=='function')return false;
+        canvas=document.createElement('canvas');canvas.className='lulu-ear-surface';
+        canvas.setAttribute('aria-hidden','true');canvas.width=canvas.height=512;
+        canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+        ctx=canvas.getContext('2d');
+        if(!ctx){canvas=null;unavailable=true;return false;}
+        head.prepend(canvas);
+      }
+      side=next;
+      const root=earRootX(side),top=78,bottom=195,outside=side<0?8:491;
+      clip=new Path2D();
+      // Split ownership on native pixel boundaries. A fractional diagonal clip
+      // repeatedly blended with 'copy' erodes the opaque seam to a blue hairline.
+      clip.moveTo(outside,top);
+      for(let y=top;y<bottom;y++){
+        const edge=Math.round(root+side*earSlope*(y+.5-earRootY));
+        clip.lineTo(edge,y);clip.lineTo(edge,y+1);
+      }
+      clip.lineTo(outside,bottom);clip.closePath();
+      ctx.globalCompositeOperation='copy';
+      ctx.drawImage(atlas,0,0,512,512,0,0,512,512);
+      return true;
+    }
+    function paint(next,dx,dy,depth){
+      if(unavailable || (side!==next && !prepare(next)))return;
+      const unit=1/Math.hypot(1,earSlope),nx=side*unit,ny=-earSlope*unit;
+      const outward=Math.max(-.47,Math.min(.55,.57*(dx*nx+dy*ny)-.16*depth));
+      const along=.50*(-dx*ny+dy*nx);
+      const ax=nx*outward-ny*along,ay=ny*outward+nx*along;
+      const offset=nx*earRootX(side)+ny*earRootY;
+      ctx.save();
+      ctx.clip(clip);
+      // Copy replaces the previous pixels, including their transparency. Drawing
+      // a transformed translucent ear over the original would retain two rims.
+      ctx.setTransform(1+ax*nx,ay*nx,ax*ny,1+ay*ny,-ax*offset,-ay*offset);
+      ctx.drawImage(atlas,0,0,512,512,0,0,512,512);
+      ctx.restore();
+      if(!stage.hasAttribute('data-ear-deformed')){
+        canvas.hidden=false;head.style.backgroundImage='none';stage.dataset.earDeformed='';
+      }
+    }
+    return {paint,reset,dispose(){reset();canvas?.remove();}};
+  }
   function buildMesh(atlas,side,scale,source){
     const width=2*radiusX,height=2*radiusY,left=cheekX[side]-radiusX,top=cheekY-radiusY;
     source.width=width;source.height=height;
@@ -79,6 +145,37 @@
     if(y>177 || (y>139 && Math.abs(x-249)>143))return x<249?'left-rim':'right-rim';
     return 'crown';
   }
+  // A grid cell is clear only when every source texel in it belongs to the
+  // head. Two passes measure the distance to the nearest transparent cell.
+  // This keeps the sampling footprint inside the original rind during a pull.
+  function capClearance(pixels){
+    const size=128,grid=new Uint8Array(size*size);
+    for(let row=1;row<size-1;row++)for(let col=1;col<size-1;col++){
+      let solid=true;
+      for(let y=0;y<4&&solid;y++)for(let x=0;x<4;x++){
+        if(pixels[4*((4*row+y)*512+4*col+x)+3]<160){solid=false;break;}
+      }
+      const i=row*size+col;
+      if(solid)grid[i]=Math.min(63,1+Math.min(grid[i-1],grid[i-size-1],grid[i-size],grid[i-size+1]));
+    }
+    for(let row=size-2;row>0;row--)for(let col=size-2;col>0;col--){
+      const i=row*size+col;
+      grid[i]=Math.min(grid[i],1+Math.min(grid[i+1],grid[i+size-1],grid[i+size],grid[i+size+1]));
+    }
+    return grid;
+  }
+  function capTravel(grid,x,y){
+    const i=(Math.max(0,Math.min(511,y|0))>>2)*128+(Math.max(0,Math.min(511,x|0))>>2);
+    // One whole cell and a bilinear texel are reserved at the boundary.
+    return Math.max(0,4*grid[i]-5);
+  }
+  function capSlip(dx,dy,travel){
+    const amount=Math.max(Math.abs(dx),Math.abs(dy));
+    if(amount<=travel*.5)return 1;
+    // Join the unrestricted movement with a continuous slope, approaching the
+    // clearance limit for long pulls from a point close to the contour.
+    return travel/amount*(1-.25*travel/amount);
+  }
   function buildCap(atlas,canvas){
     canvas.width=512;canvas.height=512;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -92,19 +189,35 @@
       const ear=Math.min(1,Math.max(0,(Math.hypot((Math.abs(x-249)-177)/25,(y-139)/30)-.73)*3));
       flex[row*128+col]=255*skin*skin*(3-2*skin)*ear;
     }
-    return {side:'cap',pixels,flex};
+    return {side:'cap',pixels,flex,clearance:capClearance(pixels)};
   }
-  function createCap(head,stage,atlas,scale,cache){
+  function createCap(head,stage,atlas,scale,cache,warm){
     let canvas,ctx,patch,scratch,zone,anchor,field,output,rect,last,unavailable=false;
+    let cue;
+    const legacySkin=head?.querySelector('.lulu-touch-skin');
     function reset(){
       if(canvas)canvas.hidden=true;
+      if(cue)cue.hidden=true;
+      if(anchor&&legacySkin)legacySkin.style.removeProperty('visibility');
       if(stage.hasAttribute('data-cap-deformed')){
         head.style.removeProperty('background-image');delete stage.dataset.capDeformed;
       }
-      anchor=last=null;
+      anchor=last=null;unavailable=false;
     }
     function press(x,y,region){
+      if(!head)return;
       reset();anchor={x,y};zone=region;field=null;
+      if(!cache.meshes.has('cap'))warm();
+      if(legacySkin)legacySkin.style.visibility='hidden';
+      // During cold decode give immediate local pressure shading clipped by the
+      // native head alpha. A translated copy of the hood would leak past its edge.
+      if(!cue){
+        cue=document.createElement('span');cue.setAttribute('aria-hidden','true');
+        cue.style.cssText='position:absolute;inset:0;pointer-events:none;mask:var(--lulu-texture) 0 0/153.125% 137.109375% no-repeat;-webkit-mask:var(--lulu-texture) 0 0/153.125% 137.109375% no-repeat';
+        head.prepend(cue);
+      }
+      cue.hidden=false;
+      cue.style.background='radial-gradient(ellipse 7% 5% at '+(x/512*100)+'% '+(y/512*100)+'%,rgba(88,38,4,.20),transparent)';
     }
     function prepare(mesh){
       if(unavailable)return false;
@@ -114,7 +227,7 @@
         canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
         ctx=canvas.getContext('2d');
         patch=document.createElement('canvas');scratch=patch.getContext('2d');
-        if(!ctx||!scratch){unavailable=true;return false;}
+        if(!ctx||!scratch){canvas=patch=null;unavailable=true;return false;}
         head.prepend(canvas);
       }
       const crown=zone==='crown',bottom=zone==='lower-rim';
@@ -125,9 +238,9 @@
       // happen in the idle worker; only the contact-sized patch is painted each frame.
       const pw=Math.max(8,Math.round(w*scale)),ph=Math.max(8,Math.round(h*scale));
       patch.width=pw;patch.height=ph;output=scratch.createImageData(pw,ph);
-      field=new Float32Array(pw*ph*6);
+      field=new Float32Array(pw*ph*7);
       const st=w/pw,sv=h/ph;
-      for(let row=0,i=0;row<ph;row++)for(let col=0;col<pw;col++,i+=6){
+      for(let row=0,i=0;row<ph;row++)for(let col=0;col<pw;col++,i+=7){
         const x=x0+(col+.5)*st-.5,y=y0+(row+.5)*sv-.5;
         const u=(x-anchor.x)/rx,v=(y-anchor.y)/ry;
         const t=Math.max(0,1-u*u-v*v);
@@ -136,6 +249,7 @@
         field[i]=x;field[i+1]=y;field[i+2]=weight;
         field[i+3]=(x-anchor.x)*weight;field[i+4]=(y-anchor.y)*weight;
         field[i+5]=material*t*t*(.22*u+.27*v-.078*t);
+        field[i+6]=capTravel(mesh.clearance,x,y);
       }
       const distance=Math.max(1,Math.hypot(249-anchor.x,270-anchor.y));
       rect={x:x0,y:y0,w,h,rx,ry,nx:(249-anchor.x)/distance,ny:(270-anchor.y)/distance};
@@ -163,17 +277,21 @@
         for(let step=0;step<4;step++){
           const ax=x-anchor.x,ay=y-anchor.y;
           const t=Math.max(0,1-(ax/rect.rx)**2-(ay/rect.ry)**2),weight=t*t*t;
-          x=stemX+weight*(pullX-xx*ax-xy*ay);y=stemY+weight*(pullY-yx*ax-yy*ay);
+          const sx=weight*(pullX-xx*ax-xy*ay),sy=weight*(pullY-yx*ax-yy*ay);
+          const slip=capSlip(sx,sy,capTravel(mesh.clearance,x,y));
+          x=stemX+sx*slip;y=stemY+sy*slip;
         }
         stage.style.setProperty('--lulu-cap-stem-x',((x-stemX)/144*100).toFixed(2)+'%');
         stage.style.setProperty('--lulu-cap-stem-y',((y-stemY)/68*100).toFixed(2)+'%');
       }
-      for(let i=0,j=0;i<field.length;i+=6,j+=4){
+      for(let i=0,j=0;i<field.length;i+=7,j+=4){
         const f=field[i+2],wx=field[i+3],wy=field[i+4];
         // The peel dimples under normal load; its supported edge rolls under a
         // tangential pull. The displacement and its slope vanish at the patch edge.
-        const x=Math.min(510.999,Math.max(0,field[i]-pullX*f+xx*wx+xy*wy));
-        const y=Math.min(510.999,Math.max(0,field[i+1]-pullY*f+yx*wx+yy*wy));
+        const sx=-pullX*f+xx*wx+xy*wy,sy=-pullY*f+yx*wx+yy*wy;
+        const slip=capSlip(sx,sy,field[i+6]);
+        const x=Math.min(510.999,Math.max(0,field[i]+sx*slip));
+        const y=Math.min(510.999,Math.max(0,field[i+1]+sy*slip));
         const ix=x|0,iy=y|0,s=(iy*512+ix)*4,fx=x-ix,fy=y-iy;
         let a=(1-fx)*(1-fy),b=fx*(1-fy),c=(1-fx)*fy,d=fx*fy;
         const al=pixels[s+3],bl=pixels[s+7],cl=pixels[s+2051],dl=pixels[s+2055];
@@ -185,13 +303,19 @@
         const light=1+depth*field[i+5];
         for(let k=0;k<3;k++)data[j+k]=light*(a*pixels[s+k]+b*pixels[s+4+k]+c*pixels[s+2048+k]+d*pixels[s+2052+k]);
       }
-      scratch.putImageData(output,0,0);ctx.clearRect(rect.x,rect.y,rect.w,rect.h);
-      ctx.drawImage(patch,rect.x,rect.y,rect.w,rect.h);
+      scratch.putImageData(output,0,0);
+      const {x,y,w,h}=rect;
+      ctx.clearRect(x,y,w,h);ctx.drawImage(atlas,x,y,w,h,x,y,w,h);
+      // Source-atop preserves destination alpha exactly, including the original
+      // anti-aliased silhouette. Only the texture inside the peel can move.
+      ctx.globalCompositeOperation='source-atop';
+      ctx.drawImage(patch,x,y,w,h);
+      ctx.globalCompositeOperation='source-over';
       if(!stage.hasAttribute('data-cap-deformed')){
-        canvas.hidden=false;head.style.backgroundImage='none';stage.dataset.capDeformed='';
+        canvas.hidden=false;cue.hidden=true;head.style.backgroundImage='none';stage.dataset.capDeformed='';
       }
     }
-    return {press,paint,ready(){if(last)paint(...last);},reset,dispose(){reset();canvas?.remove();}};
+    return {press,paint,ready(){if(last)paint(...last);},reset,dispose(){reset();canvas?.remove();cue?.remove();}};
   }
 
   // Decoding the atlas for pixel reads is expensive on a phone. One short-lived worker
@@ -206,7 +330,7 @@
         for(const side of data.sides){
           const canvas=new OffscreenCanvas(1,1);
           const mesh=side==='cap'?buildCap(image,canvas):buildMesh(image,side,data.scale,canvas);
-          const buffers=side==='cap'?[mesh.flex.buffer]:[mesh.points.buffer,mesh.coverageMask.buffer];
+          const buffers=side==='cap'?[mesh.flex.buffer,mesh.clearance.buffer]:[mesh.points.buffer,mesh.coverageMask.buffer];
           self.postMessage({mesh},[mesh.pixels.buffer,...buffers]);
         }
       }catch{self.postMessage({failed:true});}
@@ -238,7 +362,7 @@
     const meshWidth=Math.round(2*radiusX*scale);
     let cache=cached.get(atlas);
     if(cache?.width!==meshWidth){cache={width:meshWidth,meshes:new Map()};cached.set(atlas,cache);}
-    const cap=createCap(head,stage,atlas,scale,cache);
+    const cap=createCap(head,stage,atlas,scale,cache,warm),ear=createEar(head,stage,atlas);
     const surfaces=['left','right','cap'];
     let contact=null,frame=0,lastTime=0,disposed=false,worker=null,cancelIdle=null,pending=null,previewNode,previewFade;
     function available(){
@@ -463,7 +587,7 @@
       wake(layer);
     }
     function reset(){
-      cap.reset();cancelAnimationFrame(frame);frame=0;contact=null;pending=null;
+      cap.reset();ear.reset();cancelAnimationFrame(frame);frame=0;contact=null;pending=null;
       previewFade?.cancel();previewFade=null;
       if(previewNode)previewNode.style.display='none';
       if(!available())stopWarm();
@@ -473,12 +597,12 @@
       }
     }
     function dispose(){
-      cap.dispose();reset();disposed=true;stopWarm();previewNode?.remove();
+      cap.dispose();ear.dispose();reset();disposed=true;stopWarm();previewNode?.remove();
       for(const layer of layers.values())layer.canvas.remove();
       layers.clear();
     }
     warm();
-    return {hit,press,move,release,reset,dispose,warm,cap};
+    return {hit,press,move,release,reset,dispose,warm,cap,ear};
   }
-  window.LULU_CHEEKS={create,hit,capZone};
+  window.LULU_CHEEKS={create,hit,capZone,earPart};
 })();

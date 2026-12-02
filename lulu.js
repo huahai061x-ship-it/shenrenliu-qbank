@@ -136,12 +136,13 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     // The front ripple crosses the lowest visible pixels. The rest lies beside the torso.
     const water=stageY>465 && stageY<512 && Math.abs(stageX-252)<229;
     if(water && (stageY>498 || !portraitPixel(stageX,stageY)))return 'water';
-    if(stageY>448 && portraitPixel(stageX,stageY))return 'body';
+    const cap=window.LULU_CHEEKS?.capZone?.(x,y);
+    if(stageY>448 && portraitPixel(stageX,stageY) && !(pixel && cap==='lower-rim'))return 'body';
     if(!pixel)return null;
     if(pixel==='leaf')return 'leaf';
     if(y<175 && ((x-73)/27)**2+((y-142)/34)**2<1)return 'left-ear';
     if(y<175 && ((x-426)/27)**2+((y-142)/34)**2<1)return 'right-ear';
-    if(y<160+.0027*(x-247)**2 || x<45 || x>452)return 'cap';
+    if(cap)return 'cap';
     const eyeSide=x<246?'left':'right';
     if(Math.hypot((x-(eyeSide==='left'?157:337))/34,(y-239)/28)<1)return eyeSide+'-eye';
     if(Math.hypot((x-247)/41,(y-398)/18)<1)return 'mouth';
@@ -153,11 +154,11 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
 
   // Spring coordinates are force along screen X/Y and pressure into the portrait. Contact
   // stays pinned to the original part; velocity survives a reversal or release.
-  function touchMotion(scene){
-    let frame=0,lastTime=0,part=null,origin;
+  function touchMotion(scene,capSurface){
+    let frame=0,lastTime=0,part=null,origin,lastMove=0,dragVX=0,dragVY=0;
     const position=[0,0,0],velocity=[0,0,0],target=[0,0,0];
     function property(key,value,unit=''){scene.style.setProperty('--lulu-touch-'+key,value.toFixed(3)+unit)}
-    function paint(){
+    function paint(drawPeel=true){
       const [x,y,depth]=position,side=part==='left-ear'?-1:1;
       const cheek=part?.endsWith('cheek'),ear=part?.endsWith('ear');
       let tilt=0,nod=0,leaf=0,skinX=0,skinY=0,skinRoll=0,squeeze=1;
@@ -167,8 +168,14 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
         const leverX=(origin.x-246)/80,leverY=(origin.y-58)/55;
         leaf=12*depth+28*(leverX*y-leverY*x)+8*x; tilt=1.6*x; nod=depth*.35;
       }else if(part==='cap'){
-        tilt=(origin.x-250)/120*depth+4*x; nod=1.6*depth+1.3*y;
-        leaf=8*x+5*depth-5*y;skinX=1.7*x;skinY=.8*depth+1.2*y;squeeze=1-.038*depth;
+        const nearStem=Math.max(0,1-((origin.x-248)/120)**2-((origin.y-57)/112)**2);
+        const stem=nearStem*nearStem;
+        // The stalk is attached to the crown. A side-rim pull has little leverage
+        // there, while a press next to the stalk carries its root with the peel.
+        leaf=stem*(13*x-7*y+4*depth);
+        tilt=.45*x;nod=.20*depth+.12*y;
+        skinX=2.8*x;skinY=1.2*depth+2*y;squeeze=1-.092*depth;
+        if(drawPeel)capSurface()?.paint(x,y,depth);
       }else if(ear){
         tilt=side*2.7*depth+3*x;nod=.55*depth+.85*y;
         skinX=-side*.6*depth+1.8*x;skinY=1.4*y+.65*depth;skinRoll=side*14*depth+12*x-side*9*y;
@@ -217,31 +224,55 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     }
     function wake(){if(!frame){lastTime=performance.now();frame=requestAnimationFrame(tick)}}
     function clear(){
-      cancelAnimationFrame(frame);frame=0;part=null;
+      if(part==='cap')capSurface()?.reset();
+      cancelAnimationFrame(frame);frame=0;part=null;dragVX=dragVY=0;
+      scene.style.removeProperty('--lulu-cap-stem-x');scene.style.removeProperty('--lulu-cap-stem-y');
       position.fill(0);velocity.fill(0);target.fill(0);
       for(const name of ['tilt','nod','leaf','skin-x','skin-y','skin-roll','squeeze','body-x','body-y','ripple-x','ripple-y','ripple-tilt','ripple-width','ripple-height','lid','mouth-frame','mouth-roll','mouth-width'])scene.style.removeProperty('--lulu-touch-'+name);
     }
-    function press(next,point){
+    function press(next,point,pressure){
       clear();part=next;origin=point;position[2]=.47;target[2]=1;
+      if(part==='cap'){
+        lastMove=performance.now();target[2]=.72+.56*(pressure>0?pressure:.5);
+        capSurface()?.press(point.x,point.y,scene.dataset.capZone);
+      }
       const localX=point.x/512*100,localY=point.y/512*100;
       scene.style.setProperty('--lulu-contact-x',localX+'%');scene.style.setProperty('--lulu-contact-y',localY+'%');
       scene.style.setProperty('--lulu-water-x',Math.max(8,Math.min(92,point.stageX/512*100))+'%');
       scene.style.setProperty('--lulu-water-y',Math.max(89,Math.min(98,point.stageY/512*100))+'%');
-      paint();wake();
+      // The lightweight contact pose appears immediately. Pixel work starts in the
+      // animation callback, even when the decoded texture is already cached.
+      paint(false);wake();
     }
     function move(dx,dy,pressure){
       if(!part)return;
       const distance=Math.hypot(dx,dy),scale=distance?Math.tanh(distance/49)/distance:0;
-      target[0]=dx*scale;target[1]=dy*scale;
-      target[2]=.87+.32*Math.max(0,Math.min(1,pressure||.5));wake();
+      const nextX=dx*scale,nextY=dy*scale;
+      if(part==='cap'){
+        const now=performance.now(),dt=Math.max(.006,(now-lastMove)/1000),mix=1-Math.exp(-dt/.034);
+        dragVX+=mix*(Math.max(-12,Math.min(12,(nextX-target[0])/dt))-dragVX);
+        dragVY+=mix*(Math.max(-12,Math.min(12,(nextY-target[1])/dt))-dragVY);
+        position[0]+=.32*(nextX-target[0]);position[1]+=.32*(nextY-target[1]);
+        lastMove=now;
+      }
+      target[0]=nextX;target[1]=nextY;
+      const load=Math.max(0,Math.min(1,pressure||.5));
+      target[2]=part==='cap'?.72+.56*load:.87+.32*load;wake();
     }
-    function release(){if(part){target.fill(0);wake()}}
+    function release(){
+      if(!part)return;
+      if(part==='cap'){
+        const impulse=.54*Math.max(0,1-(performance.now()-lastMove)/100);
+        velocity[0]+=dragVX*impulse;velocity[1]+=dragVY*impulse;
+      }
+      target.fill(0);wake();
+    }
     return {press,move,release,clear};
   }
   function bindPortrait(button){
     const scene=stage,gaze=scene.querySelector('.lulu-gaze');
     const hint=document.querySelector('#luluTouchHint'),hintText=hint?.textContent;
-    const status=document.querySelector('#luluActionStatus'),motion=touchMotion(scene),listeners=[];
+    const status=document.querySelector('#luluActionStatus'),motion=touchMotion(scene,()=>cheeks?.cap),listeners=[];
     let contact,frame=0,returnTimer,reboundTimer,hintTimer,point,cheeks;
     function on(type,handler,options){
       button.addEventListener(type,handler,options);
@@ -302,7 +333,7 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     }
     function clearTouch(){
       clearTimeout(reboundTimer);reboundTimer=null;
-      delete scene.dataset.touchPart;delete scene.dataset.touchPhase;delete scene.dataset.pressed;
+      delete scene.dataset.touchPart;delete scene.dataset.touchPhase;delete scene.dataset.pressed;delete scene.dataset.capZone;
       motion.clear();
     }
     function release(event,canceled=false){
@@ -331,10 +362,15 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
       if(part){
         button.setPointerCapture?.(event.pointerId);
         scene.dataset.touchPart=part;scene.dataset.touchPhase='pressed';scene.dataset.pressed='';
-        clearTimeout(hintTimer);if(hint)hint.textContent=touchText[part];if(status)status.textContent=touchText[part];
+        let description=touchText[part];
+        if(part==='cap'){
+          const zone=window.LULU_CHEEKS.capZone(p.x,p.y);scene.dataset.capZone=zone;
+          description={crown:'橘子帽顶被按出了小窝','left-rim':'左边的橘皮帽沿弯了一下','right-rim':'右边的橘皮帽沿弯了一下','lower-rim':'下帽沿轻轻卷了起来'}[zone];
+        }
+        clearTimeout(hintTimer);if(hint)hint.textContent=description;if(status)status.textContent=description;
         hintTimer=setTimeout(()=>{if(hint)hint.textContent=hintText},2100);
         if(scene.hasAttribute('data-live')){
-          motion.press(part,p);
+          motion.press(part,p,event.pressure);
           if(part.endsWith('cheek'))cheeks?.press(part.split('-')[0],p.x,p.y);
         }
       }

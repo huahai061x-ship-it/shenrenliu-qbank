@@ -20,6 +20,9 @@ async function pointer(page, mobile) {
   const cdp = mobile && await page.context().newCDPSession(page);
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   return {
+    async hover(x,y) {
+      if (!mobile) { const p=point(x,y); await page.mouse.move(p.x,p.y); }
+    },
     async down(x, y) {
       const p = point(x, y);
       if (mobile) return touch('touchStart', [p]);
@@ -210,6 +213,73 @@ async function leafCenter(page, frame) {
   }, frame);
 }
 
+async function checkHat(page, input, screen) {
+  const portrait = page.locator(scene);
+  // Follow the peel texture on the crown and its narrow, curved edges. Drag the
+  // sides along the seam and the lower band horizontally to keep it in view.
+  const grips = [
+    { zone:'crown', x:292, y:125, dx:38, dy:0, box:[260,98,66,48] },
+    { zone:'left-rim', x:58, y:218, dx:0, dy:30, box:[43,193,36,49] },
+    { zone:'right-rim', x:438, y:218, dx:0, dy:30, box:[421,193,38,49] },
+    { zone:'lower-rim', x:248, y:458, dx:36, dy:0, box:[210,444,76,22] }
+  ];
+  for (const { zone, x, y, dx, dy, box } of grips) {
+    const key = 'cap-' + zone + '-';
+    // Hovering the site's buttons can translate them by a fractional CSS pixel.
+    // Take both exposures with the cursor over the same part of the portrait.
+    await input.hover(x,y);
+    await frame(page,screen,key+'rest');
+    await input.down(x,y);
+    assert.equal(await portrait.getAttribute('data-touch-part'),'cap',zone+' should hit the orange peel');
+    assert.equal(await portrait.getAttribute('data-cap-zone'),zone);
+    await portrait.locator('.lulu-cap-surface').waitFor({ state:'visible' });
+    await page.waitForTimeout(160);
+    await frame(page,screen,key+'press');
+    for (const sign of [-1,1]) {
+      await input.move(x+sign*dx,y+sign*dy);
+      await page.waitForTimeout(190);
+      assert.equal(await portrait.getAttribute('data-cap-zone'),zone,'reversing must retain the original grip');
+      await frame(page,screen,key+(sign<0?'pull':'reverse'));
+    }
+    const pressed = await difference(page,key+'rest',key+'press',box);
+    const reversed = await difference(page,key+'pull',key+'reverse',box);
+    const far = await difference(page,key+'pull',key+'reverse',[186,283,122,80]);
+    const detail = JSON.stringify({ screen, zone, pressed, reversed, far });
+    assert(pressed > .55 && reversed > 1.0,'press and drag must visibly reshape the touched peel '+detail);
+    assert(far < Math.max(.65,reversed*.20),'a hat tug must keep the distant muzzle still '+detail);
+    if (zone==='crown') {
+      const move = await displacement(page,key+'pull',key+'reverse',x,y,'x');
+      assert(move.dx >= 4,'dragging across the crown should displace its original texture '+JSON.stringify(move));
+      // A dimple in the middle should not open a notch beside the leaf root.
+      const outlineShift = await page.evaluate(key => {
+        function contour(frame,x) {
+          const pixels=window.luluTestFrames.get(key+frame);
+          for (let y=48;y<130;y++) {
+            const i=4*(y*512+x);
+            if (pixels[i]>150 && pixels[i]>pixels[i+1]+35 && pixels[i+2]<135) return y;
+          }
+          return 130;
+        }
+        const offsets=[285,295,305,315,325].map(x=>Math.abs(contour('press',x)-contour('rest',x)));
+        return offsets.sort((a,b)=>a-b)[2];
+      },key);
+      assert(outlineShift <= 8,'pressing below the crown must keep the distant contour intact '+outlineShift);
+    }
+    await input.up();
+    assert.equal(await portrait.getAttribute('data-touch-phase'),'released');
+    await frame(page,screen,key+'release');
+    assert(await difference(page,key+'rest',key+'release',box) > .1,'cap should rebound before settling '+zone);
+    await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+    await input.hover(x,y);
+    await frame(page,screen,key+'settled');
+    const residual = await difference(page,key+'rest',key+'settled',box);
+    assert(residual < .65,'cap must return to its original pixels '+JSON.stringify({zone,residual,screen}));
+  }
+  await input.down(35,50);
+  assert.equal(await portrait.getAttribute('data-touch-part'),null,'empty space above the left ear is outside the cap');
+  await input.up();
+}
+
 async function checkParts(page, input, screen) {
   const portrait = page.locator(scene);
   const status = page.locator('#luluActionStatus');
@@ -280,12 +350,13 @@ async function regionChecks(browser, width, mobile, entry = '/') {
     // Hold ambient breathing, blinking, head tilt and global button brightness
     // constant between exposures. Cheek renderer and touch-part styles stay active.
     const fixed = await page.addStyleTag({ content: [
-      '#luluHomeButton{filter:none!important}',
+      '#luluHomeButton{filter:none!important;translate:none!important;scale:1!important}',
       '#luluHomeButton :is(.lulu-head,.lulu-look,.lulu-nod){animation:none!important;transition:none!important;transform:none!important}',
       '#luluHomeButton :is(.lulu-sprout>span,.lulu-eyes>span,.lulu-mouth>span,.lulu-torso){animation:none!important}'
     ].join('\n') });
     await checkCheek(page, input, screen, true);
     await checkCheek(page, input, screen, false);
+    if (width===390 || width===1366) await checkHat(page,input,screen);
     await fixed.evaluate(style => style.remove());
     await checkParts(page, input, screen);
     await input.down(120,334);
@@ -306,6 +377,15 @@ async function regionChecks(browser, width, mobile, entry = '/') {
       const hint = page.locator('#luluTouchHint');
       assert(await hint.isVisible() && (await hint.innerText()).trim() === (await page.locator('#luluActionStatus').textContent()).trim(),
         '减少动态时触碰仍应有可见文字与读屏反馈');
+      await input.up();
+      await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
+      await frame(page,screen,'reduce-hat-before');
+      await input.down(292,125);
+      await input.move(327,146);
+      await frame(page,screen,'reduce-hat-drag');
+      assert((await difference(page,'reduce-hat-before','reduce-hat-drag',[254,94,78,53])) < .7,
+        '减少动态时拖动帽冠应保持原画静止');
+      assert(await hint.isVisible() && /帽|橘/.test(await hint.innerText()),'帽子仍应有部位文字反馈');
       await input.up();
       await page.locator(scene+'[data-touch-part]').waitFor({ state:'detached' });
       await solid.evaluate(style => style.remove());
@@ -331,7 +411,7 @@ async function main() {
       const release = JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8'));
       await regionChecks(browser,1366,false,release.page);
     }
-    console.log('PASS 五种屏宽及固定版本的双颊多方向拖动、回弹，局部触碰、减少动态及清理。');
+    console.log('PASS 五种屏宽及固定版本的双颊拖动、帽冠与三侧帽沿的分区形变和回弹、局部触碰、减少动态及清理。');
   } finally { await browser.close(); }
 }
 

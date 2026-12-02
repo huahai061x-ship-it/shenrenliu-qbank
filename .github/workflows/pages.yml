@@ -130,6 +130,7 @@ jobs:
         run: |
           node tests/forming-editions-browser.cjs
           node tests/forming-comparisons-browser.cjs
+          node tests/answer-review-notice-browser.cjs
           node tests/quick-practice-browser.cjs
           node tests/status-overview-browser.cjs
       - name: Test rapid touch and selection feedback

@@ -37,22 +37,24 @@ const out=path.resolve(process.env.TRAINING_TEST_OUTPUT||'../../outputs/training
   }
   await p.setViewportSize({width:1366,height:900});
   await p.evaluate(()=>{navHome(true);const C=STUDY_PLAN_CORE,d=C.today(Date.now()),q=QUESTION_BANK,first=q.find(x=>x.type==='single'&&x.analysis?.status==='needs_source'),list=[first,...q.filter(x=>x.id!==first.id).slice(0,89)];const plan=C.create({id:'plan_readability',title:'训练流程验收',keys:list.map(C.questionKey),start:d,end:C.add(d,13),dailyNew:100,now:Date.now()});BANK_RUNTIME.app.getStore().learningPlans={[plan.id]:plan};__V22_TEST__.flush();STUDY_PLANS.detail(plan.id)});
-  assert.equal(await p.locator('[aria-label="每轮题量"]').inputValue(),'30');
+  assert.equal(await p.getByLabel('每轮题数').inputValue(),'30');
   for(const n of [20,30,40,50]){
-   await p.locator('[aria-label="每轮题量"]').selectOption(String(n));await p.getByRole('button',{name:/开始今天的学习/}).click();
+   await p.getByLabel('每轮题数').fill(String(n));await p.getByLabel('每轮题数').press('Tab');await p.getByRole('button',{name:/开始今天的学习/}).click();
    assert.equal(await p.evaluate(()=>BANK_RUNTIME.app.getSession().items.length),n);
    assert(await p.locator('.option').first().isVisible(),'plan options initially visible');
    await p.evaluate(()=>STUDY_PLANS.detail('plan_readability'));
   }
   await p.reload();await ready();await p.evaluate(()=>STUDY_PLANS.detail('plan_readability'));
-  assert.equal(await p.locator('[aria-label="每轮题量"]').inputValue(),'50','preference survives refresh');
+  assert.equal(await p.getByLabel('每轮题数').inputValue(),'50','preference survives refresh');
   await p.getByRole('button',{name:/开始今天的学习/}).click();
   await p.locator('.plan-options-toggle').click();assert.equal(await p.locator('.option').count(),0);
   await p.locator('.plan-options-toggle').click();assert(await p.locator('.option').first().isVisible());
   const firstId=await p.evaluate(()=>BANK_RUNTIME.app.getSession().items[0].q.id);
   await p.evaluate(()=>{const i=BANK_RUNTIME.app.getSession().items[0];chooseOption(i.optionOrder.indexOf(i.q.answers[0]))});
   await p.getByRole('button',{name:'提交答案',exact:true}).click();
-  assert.match(await p.locator('.immediate-feedback').innerText(),/回答正确.*按原答案判定/);
+  assert.match(await p.locator('.immediate-feedback').innerText(),/回答正确/);
+  assert.equal(await p.locator('.answer-review-notice').count(),1);
+  assert.match(await p.locator('.answer-review-notice').innerText(),/按原题答案判分/);
   assert.equal(await p.locator('.plan-recall').count(),0);assert.equal(await p.getByText('核对后理解：',{exact:true}).count(),0);
   assert.equal(await p.locator('.mastery-control').count(),1);await shot('disputed-correct-desktop');
   assert(await p.evaluate(id=>{const s=BANK_RUNTIME.app.getStore(),plan=s.learningPlans.plan_readability;return s.learning[id].attempts===1&&Object.keys(plan.events).length===1&&!STUDY_PLAN_CORE.tasks(plan,STUDY_PLAN_CORE.today(Date.now()),Date.now()).some(t=>t.key===STUDY_PLAN_CORE.questionKey(QUESTION_BANK.find(q=>q.id===id)))},firstId));
@@ -69,7 +71,10 @@ const out=path.resolve(process.env.TRAINING_TEST_OUTPUT||'../../outputs/training
   // Every existing pending-source question across both new banks and HOS uses the same grading path.
   for(const bank of ['forming_forging_2026','forming_casting_2026','hos_2026']){
    await p.goto('https://readability.test/?banks='+bank);await ready();
-   const report=await p.evaluate(()=>{navHome(true);startStudy('sequence');const session=BANK_RUNTIME.app.getSession(),pending=session.items.map((i,n)=>({i,n})).filter(({i})=>(i.q.analysis||window.HOS_ANALYSIS?.[i.q.sourceQuestionId||i.q.id])?.status==='needs_source');let passed=0;for(const {i,n} of pending){jumpQ(n);setAnswer(i.renderType==='multiple'?[...i.q.answers]:i.q.answers[0]);checkStudy();if(!i.checked||!i.correct||!i.attemptRecorded)throw Error('ungraded '+i.q.id);passed++;}return {bank:session.items[0].q.bankId,pending:pending.length,passed}});
+   const report=await p.evaluate(()=>{navHome(true);startStudy('sequence');const session=BANK_RUNTIME.app.getSession(),pending=session.items.map((i,n)=>({i,n})).filter(({i})=>(i.q.analysis||window.HOS_ANALYSIS?.[i.q.sourceQuestionId||i.q.id])?.status==='needs_source');let passed=0;for(const {i,n} of pending){jumpQ(n);setAnswer(i.renderType==='multiple'?[...i.q.answers]:i.q.answers[0]);checkStudy();if(!i.checked||!i.correct||!i.attemptRecorded)throw Error('ungraded '+i.q.id);
+    const notices=[...document.querySelectorAll('.question-card .notice')].filter(el=>el.textContent.includes('待核验'));
+    if(notices.length!==1||!notices[0].matches('.answer-review-notice'))throw Error('repeated or missing answer status '+i.q.id);
+    passed++;}return {bank:session.items[0].q.bankId,pending:pending.length,passed}});
    assert(report.pending>0);results.push(report);
    await p.evaluate(()=>{navHome(true);renderRealExamSetup();beginRealExam()});
    await p.evaluate(()=>{const s=BANK_RUNTIME.app.getSession();for(const i of s.items)i.answer=i.renderType==='multiple'?[...i.q.answers]:i.q.answers[0];submitExam(true)});

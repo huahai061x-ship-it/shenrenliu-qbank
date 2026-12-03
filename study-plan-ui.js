@@ -7,18 +7,26 @@
   try{includeMastered=localStorage.getItem('shenrenliu_plan_include_mastered_v1')==='1'}catch{}
   const excluded=()=>includeMastered?[]:A.questions().filter(q=>store().mastery?.[q.id]==='mastered').map(C.questionKey);
   const taskList=(p,day=today())=>C.tasks(p,day,now(),excluded(),true);
-  function carryoverMarkup(p,day){
-    if(day<p.start)return '';
-    const info=C.replan(p,day,excluded()),lookup=qmap();
-    const forecast=day<=p.end?C.schedule(p,day,true,excluded(),true):null;
-    const gap=forecast?Math.max(0,p.keys.length-info.excluded-forecast.coveredAtEnd):0;
-    return `<section class="notice plan-carryover"><b>剩余安排已按实际进度更新</b><p>未开始 ${info.remaining} 题 · ${day>p.end?'目标日期已过':'距目标日还有 '+info.days+' 天'}。${p.dailyMinutes?'继续按每天 '+p.dailyMinutes+' 分钟安排，新题和复习共用时间；未完成的继续顺延。':'每天安排最多 '+info.dailyNew+' 道新题'+'，到期复习另计。'}${gap?'按当前安排，预计目标日前还有 '+gap+' 道未开始。':''}</p>${info.overdue.length?`<details><summary>此前未完成 ${info.overdue.length} 题 · 已保留并优先安排</summary><ol>${info.overdue.map(x=>`<li>${esc(lookup.has(x.key)?label(lookup.get(x.key)):x.key)} · 原定 ${x.due}</li>`).join('')}</ol></details>`:''}</section>`;
+  function progressMarkup(p,day,forecast,excludedKeys,lookup){
+    if(day<p.start)return `<p>计划从 ${p.start} 开始。</p>`;
+    const info=C.replan(p,day,excludedKeys);
+    if(day>p.end)return `<p>计划已结束，尚有 ${info.remaining} 题未开始。</p>`;
+    const gap=Math.max(0,p.keys.length-info.excluded-forecast.coveredAtEnd);
+    const pace=p.dailyMinutes?`每天 ${p.dailyMinutes} 分钟，新题和复习共用`:`每天最多 ${info.dailyNew} 道新题，复习另计`;
+    return `<p>未开始 ${info.remaining} 题 · ${pace}。${gap?`预计截止时还有 ${gap} 题未开始。`:''}</p>
+      ${info.overdue.length?`<details><summary>此前未完成 ${info.overdue.length} 题</summary><ol>${info.overdue.map(x=>`<li>${esc(lookup.has(x.key)?label(lookup.get(x.key)):x.key)} · 原定 ${x.due}</li>`).join('')}</ol></details>`:''}`;
   }
   function setIncludeMastered(value,id){includeMastered=!!value;try{localStorage.setItem('shenrenliu_plan_include_mastered_v1',includeMastered?'1':'0')}catch{A.toast('本次设置已应用，本机暂时无法保存偏好')}id?detail(id):open()}
-  const masteryOption=(id='')=>`<label class="plan-mastery-option"><input type="checkbox" ${includeMastered?'checked':''} onchange="STUDY_PLANS.setIncludeMastered(this.checked,'${id}')">包含已掌握题</label><p class="plan-mastery-note">${includeMastered?'已掌握题也按到期时间安排。':'已掌握题暂不安排；改回不熟或未掌握后重新纳入。'}</p>`;
+  const masteryOption=(id='')=>`<label class="plan-mastery-option"><input type="checkbox" ${includeMastered?'checked':''} onchange="STUDY_PLANS.setIncludeMastered(this.checked,'${id}')">包含已掌握题</label>${id?'':`<p class="plan-mastery-note">${includeMastered?'已掌握题也按到期时间安排。':'已掌握题暂不安排；改回不熟或未掌握后重新纳入。'}</p>`}`;
   function scheduleRefresh(id,at){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(document.querySelector('[data-plan-detail="'+id+'"]')){const y=window.scrollY;detail(id);requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}));}},Math.max(100,Math.min(2147483647,at-now()+100)));}
   const header=(title,subtitle)=>`<div class="section-title"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div>${A.pageBackButton('返回首页',true)}</div>`;
-  const theory=()=>`<details class="panel plan-theory"><summary>这个计划怎样安排复习？</summary><p>遗忘通常在初学后更快。先独立回想，再核对答案。到期复习优先；按分钟安排时为新题保留少量位置。新计划答错约10分钟后再试，第二次仍忘记就留到次日；看提示后答对也会在次日再见。</p><p>独立答对后，间隔从约1、2、4、7、14到30天逐步拉长；同一天反复答对不会虚增间隔。新计划按选定的每日新题上限安排，漏学的新题分日补，已学题按到期日复习。到截止日后停止派题，记录仍可查看。旧计划沿用原来的截止日安排。短计划会压缩能安排的轮次；来不及形成长期记忆时会明确提醒。</p><p>这些是参考间隔练习与主动回忆研究的起始安排，并非人人一致的固定遗忘百分比。每天以实际作答更新，漏做的题留到今天，不会假装完成。</p><p><a href="https://doi.org/10.1111/j.1467-9280.2008.02209.x" target="_blank" rel="noopener">间隔与目标保留时间研究（Cepeda等，2008）</a> · <a href="https://doi.org/10.1126/science.1152408" target="_blank" rel="noopener">主动回忆研究（Karpicke与Roediger，2008）</a></p></details>`;
+  function reviewRules(p){
+    const retry=p&&!p.dailyNew?'首次没记住可当天再练。':'首次没记住，约 10 分钟后再练。';
+    return `<p>先复习到期题，再学新题。独立答对后，复习间隔从约 1 天逐步延长至 30 天。看提示后答对，次日复习。${retry}再次没记住，次日复习。</p>
+      <p>翻页和看答案不计完成。完成今天的任务后，可提前学明天的新题。日程随作答更新。</p>
+      <p><a href="https://doi.org/10.1111/j.1467-9280.2008.02209.x" target="_blank" rel="noopener">间隔与目标保留时间研究（Cepeda等，2008）</a> · <a href="https://doi.org/10.1126/science.1152408" target="_blank" rel="noopener">主动回忆研究（Karpicke与Roediger，2008）</a></p>`;
+  }
+  const theory=()=>`<details class="panel plan-theory"><summary>复习规则</summary>${reviewRules()}</details>`;
   function home(){const day=today(),due=plans().reduce((n,p)=>n+taskList(p,day).length,0);return `<section class="panel plan-home"><div class="plan-home-icon" aria-hidden="true">🗓️</div><div><h2>定制计划</h2><p>${due?`今天有 ${due} 项学习任务，按安排慢慢来。`:'选好题目和日期，每天的新题与复习替你排好。'}</p></div><button class="btn primary" onclick="STUDY_PLANS.open()">${plans().length?'查看我的计划':'定制我的计划'}</button></section>`;}
   function startToday(){const active=plans();if(!active.length)return createForm();const due=active.filter(p=>taskList(p,today()).length);if(due.length===1)return start(due[0].id);if(!due.length&&active.length===1)return detail(active[0].id);open();}
   function open(){A?.enterPage?.('plan-open',()=>open());if(!A)return;const day=today();A.show(header('定制计划','按北京时间安排，每次主动回忆后更新复习日期。')+`<div class="q-actions"><button class="btn primary" onclick="STUDY_PLANS.createForm()">新建学习计划</button></div>${batchControl()}${masteryOption()}<div class="plan-list">${plans().sort((a,b)=>b.createdAt-a.createdAt).map(p=>{const tasks=taskList(p,day),s=Object.values(C.states(p,day)),learned=s.filter(x=>x.introduced).length;return `<article class="panel pad"><h3>${esc(p.title)}</h3><p>${p.start} 至 ${p.end} · ${p.keys.length} 题 · 已开始 ${learned} 题</p><p class="muted">${day<p.start?'还未到开始日期':day>p.end?'计划已结束，可查看学习记录':`今天待学 ${tasks.length} 题（含未完成任务）`}</p><div class="q-actions"><button class="btn primary" onclick="STUDY_PLANS.start('${p.id}')" ${!tasks.length?'disabled':''}>${actionLabel(p)}</button><button class="btn" onclick="STUDY_PLANS.detail('${p.id}')">查看每日安排</button><button class="btn small" onclick="this.hidden=true;this.nextElementSibling.hidden=false">移除计划</button><span hidden><span>保留所有作答与成绩，只移除此计划？</span><button class="btn danger small" onclick="STUDY_PLANS.remove('${p.id}')">确认移除</button><button class="btn small" onclick="this.parentElement.hidden=true;this.parentElement.previousElementSibling.hidden=false">取消</button></span></div></article>`;}).join('')||'<div class="panel pad"><h3>从一个能坚持的小计划开始</h3><p>选好题库，再定一周、两周或自己的目标日期。每一天都能看到要学哪几题、复习第几遍。</p></div>'}</div>`+theory());}
@@ -129,7 +137,21 @@
     const target=C.add(day,1);
     return `<button class="btn" onclick="STUDY_PLANS.start('${p.id}','${target}')">提前学明天的新题（本轮${Math.min(batchSize(),n)}题）</button>`;
   }
-  function detail(id){A?.enterPage?.('plan-detail',()=>detail(id));const p=store().learningPlans?.[id];if(!p)return open();const day=today(),lookup=qmap(),tasks=taskList(p,day),waiting=Object.values(C.states(p,day)).filter(s=>s.retryAt>now()&&!excluded().includes(s.key)),retryAt=waiting.length?Math.min(...waiting.map(s=>s.retryAt)):0;A.show(header(p.title,`${p.start} 至 ${p.end} · ${p.keys.length} 题`)+`<div class="q-actions plan-start-actions" data-plan-detail="${id}"><button class="btn" onclick="STUDY_PLANS.open()">全部计划</button>${batchControl(id)}<button class="btn primary" onclick="STUDY_PLANS.start('${id}')" ${tasks.length?'':'disabled'}>${actionLabel(p)}（本轮${Math.min(batchSize(),tasks.length)}题）</button>${advanceButton(p,day)}</div>${masteryOption(id)}${carryoverMarkup(p,day)}${retryAt?`<div class="notice" role="status">刚才答错或标为没记住的题，会间隔约10分钟再练。下一批从北京时间 ${new Date(retryAt+8*3600000).toISOString().slice(11,16)} 可开始；到时自动更新，你可以先学其他题。</div>`:''}<div class="notice">${p.dailyMinutes?`每天 ${p.dailyMinutes} 分钟，约 ${p.dailyNew} 次新学和复习；本轮和提前学习共用今天的前台学习时间。`:'先复习到期与错题，再学新题。'}答对后安排下一次回忆；只翻页或看答案不会算作完成。今天的任务完成后，可提前学明天的新题，按实际作答日安排复习。明天到期的旧题留到明天。日历为预计安排。${day>p.end?'计划已到期，停止派题。':''}</div>${Object.values(p.events).length?`<details class="panel plan-theory"><summary>已完成的回忆记录（${Object.keys(p.events).length}次）</summary><ol>${Object.entries(p.events).sort((a,b)=>C.eventTime(b[1])-C.eventTime(a[1])).slice(0,100).map(([,e])=>`<li>${C.eventDay(e)}${e.studiedAt?'（提前学 '+e.day+' 的任务）':''} · ${esc(lookup.has(e.key)?label(lookup.get(e.key)):e.key)} · ${{remembered:'独立想起',assisted:'提示后想起',again:'还没记住'}[e.rating]}</li>`).join('')}</ol></details>`:''}${day>p.end?'':calendarMarkup(p,day,C.schedule(p,day,false,excluded(),true).rows)}${theory()}`);scheduleRefresh(id,retryAt||Date.parse(C.add(day,1)+'T00:00:00+08:00'));}
+  function detail(id){
+    A?.enterPage?.('plan-detail',()=>detail(id));
+    const p=store().learningPlans?.[id];if(!p)return open();
+    const day=today(),lookup=qmap(),excludedKeys=excluded(),tasks=taskList(p,day);
+    const waiting=Object.values(C.states(p,day)).filter(s=>s.retryAt>now()&&!excludedKeys.includes(s.key));
+    const retryAt=waiting.length?Math.min(...waiting.map(s=>s.retryAt)):0;
+    const forecast=day<=p.end?C.schedule(p,day,false,excludedKeys,true):null;
+    A.show(header(p.title,`${p.start} 至 ${p.end} · ${p.keys.length} 题`)+`
+      <div class="q-actions plan-start-actions" data-plan-detail="${id}"><button class="btn" onclick="STUDY_PLANS.open()">全部计划</button>${batchControl(id)}<button class="btn primary" onclick="STUDY_PLANS.start('${id}')" ${tasks.length?'':'disabled'}>${actionLabel(p)}（本轮${Math.min(batchSize(),tasks.length)}题）</button>${advanceButton(p,day)}</div>
+      ${forecast?`<section class="plan-schedule" aria-labelledby="planScheduleTitle"><div class="plan-schedule-head"><h3 id="planScheduleTitle">每日安排</h3>${masteryOption(id)}</div>${calendarMarkup(p,day,forecast.rows)}</section>`:''}
+      ${retryAt&&forecast?`<p class="notice" role="status">下一次错题重练从北京时间 ${new Date(retryAt+8*3600000).toISOString().slice(11,16)} 开始。</p>`:''}
+      <section class="panel plan-guide plan-carryover"><div class="plan-guide-head"><h3>进度与复习</h3>${forecast?'':masteryOption(id)}</div>${progressMarkup(p,day,forecast,excludedKeys,lookup)}<details><summary>复习规则</summary>${reviewRules(p)}</details></section>
+      ${Object.values(p.events).length?`<details class="panel plan-theory"><summary>已完成的回忆记录（${Object.keys(p.events).length}次）</summary><ol>${Object.entries(p.events).sort((a,b)=>C.eventTime(b[1])-C.eventTime(a[1])).slice(0,100).map(([,e])=>`<li>${C.eventDay(e)}${e.studiedAt?'（提前学 '+e.day+' 的任务）':''} · ${esc(lookup.has(e.key)?label(lookup.get(e.key)):e.key)} · ${{remembered:'独立想起',assisted:'提示后想起',again:'还没记住'}[e.rating]}</li>`).join('')}</ol></details>`:''}`);
+    scheduleRefresh(id,retryAt||Date.parse(C.add(day,1)+'T00:00:00+08:00'));
+  }
   function start(id,plannedFor=''){const p=store().learningPlans?.[id];if(!p)return A.toast('计划不存在，请回首页重新查看');const day=today(),early=plannedFor===C.add(day,1);if(plannedFor&&!early){detail(id);return A.toast('日期已变化，请按最新安排开始');}const tasks=early?C.advanceTasks(p,day,now(),excluded()):taskList(p);if(!tasks.length){detail(id);return A.toast('暂时没有到期任务，可查看下次复习安排');}const lookup=qmap();if(tasks.slice(0,batchSize()).some(s=>!lookup.has(s.key)))return A.toast('需要的题库未加载，请先导入相同题库，原计划仍保留');A.start(tasks.slice(0,batchSize()).map(s=>lookup.get(s.key)),id,early?plannedFor:'');}
   function remove(id){const p=store().learningPlans?.[id];if(!p)return;delete store().learningPlans[id];if(!A.save()){store().learningPlans[id]=p;return;}open();}
   function recordQuestion(q,rating,eventId,planId,plannedFor){

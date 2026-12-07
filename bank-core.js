@@ -79,11 +79,72 @@ function reconcile(base,local,disk,path=[]){
 function workspaceEnvelope(data,scope=HOS){
  return {format:'shenrenliu-workspace',version:1,data,scopeSessions:{[scope]:data.lastSession||null},deferredHistory:[]};
 }
+// Compression is only a local persistence format. Backups and sync keep the ordinary envelope.
+const maxWorkspaceBytes=64*1024*1024;
+const quotaError=e=>e.name==='QuotaExceededError'||e.name==='NS_ERROR_DOM_QUOTA_REACHED';
+function inflatePart(body,length){
+ if(typeof body!=='string'||!Number.isSafeInteger(length)||length<=0||length>maxWorkspaceBytes)throw Error('本机压缩记录长度异常');
+ const bytes=Uint8Array.from(atob(body),c=>c.charCodeAt(0));
+ const plain=window.fflate.unzlibSync(bytes,{out:new Uint8Array(length)});
+ // Verify the zlib Adler-32 trailer before accepting data from disk.
+ let a=1,b=0;
+ for(let i=0;i<plain.length;i++){a=(a+plain[i])%65521;b=(b+a)%65521}
+ if(plain.length!==length||bytes.length<6||new DataView(bytes.buffer).getUint32(bytes.length-4)!==((b*65536+a)>>>0))throw Error('本机压缩记录校验失败');
+ return window.fflate.strFromU8(plain);
+}
+function decodeStored(value){
+ if(value?.format!=='shenrenliu-workspace'||value.version!==2||value.codec!=='zlib')return value;
+ if(!Number.isSafeInteger(value.bytes)||value.bytes<=0||value.bytes>maxWorkspaceBytes)throw Error('本机压缩记录长度异常');
+ let json;
+ if(Array.isArray(value.parts)){
+  if(value.parts.length>8192||value.parts.some(p=>!Array.isArray(p)||!Number.isSafeInteger(p[0])||p[0]<=0)||value.parts.reduce((n,p)=>n+p[0],0)!==value.bytes)throw Error('本机分段记录不完整');
+  json=value.parts.map(([length,body])=>inflatePart(body,length)).join('');
+ }else json=inflatePart(value.body,value.bytes);
+ const workspace=JSON.parse(json);
+ if(workspace?.format!=='shenrenliu-workspace'||workspace.version!==1||!object(workspace.data))throw Error('本机压缩记录格式无效');
+ return workspace;
+}
+function compressPart(json,level){
+ const plain=window.fflate.strToU8(json),z=window.fflate.zlibSync(plain,{level}),chunks=[];
+ for(let offset=0;offset<z.length;offset+=8192)chunks.push(String.fromCharCode(...z.subarray(offset,offset+8192)));
+ return [plain.length,btoa(chunks.join(''))];
+}
+function writeWorkspace(storage,envelope,cache=new Map(),preferCompressed=false){
+ const json=JSON.stringify(envelope);
+ if(!preferCompressed||!window.fflate){
+  try{storage.setItem(KEY,json);cache.clear();return json}catch(e){if(!quotaError(e)||!window.fflate)throw e}
+ }
+ const header={format:'shenrenliu-workspace',version:2,codec:'zlib'},parts=[],nextCache=new Map();
+ let bytes=0;
+ for(let start=0;start<json.length;){
+  let end=Math.min(start+32768,json.length);
+  if(end<json.length){
+   // A nearby object boundary keeps subsequent chunks stable when one answer grows.
+   const tail=end-16384,boundary=json.slice(tail,end).lastIndexOf('},{');
+   if(boundary>=0)end=tail+boundary+1;
+   else if(json.charCodeAt(end-1)>=0xd800&&json.charCodeAt(end-1)<=0xdbff)end--;
+  }
+  const section=json.slice(start,end),part=cache.get(section)||compressPart(section,1);
+  parts.push(part);bytes+=part[0];start=end;
+  if(json.length<=4*1024*1024)nextCache.set(section,part);
+ }
+ if(bytes>maxWorkspaceBytes)throw new Error('学习记录过大，请导出备份');
+ let raw=JSON.stringify({...header,bytes,parts});
+ try{storage.setItem(KEY,raw)}catch(e){
+  if(!quotaError(e))throw e;
+  const [,body]=compressPart(json,9);
+  raw=JSON.stringify({...header,bytes,body});
+  storage.setItem(KEY,raw);
+ }
+ cache.clear();for(const [section,part] of nextCache)cache.set(section,part);
+ return raw;
+}
 function readWorkspace(raw,ctx){
  const text=raw.replace(/^\uFEFF/,'');
  let e=JSON.parse(text);
  const quoted=typeof e==='string';
  if(quoted)e=JSON.parse(e);
+ e=decodeStored(e);
  const backup=e?.format==='shenrenliu-backup';
  if(backup)e=window.BACKUP_CORE.decode(quoted?JSON.parse(text):text).payload;
  if(!object(e))throw Error('工作区格式不兼容：记录根节点不是对象，已保留原件');
@@ -109,7 +170,7 @@ function readWorkspace(raw,ctx){
  throw Error('工作区格式不兼容：'+(fields.length?'识别到字段 '+fields.join('、'):'无已知记录字段')+'，已保留原件');
 }
 class Storage{
-constructor(storage,ctx){this.storage=storage;this.ctx=ctx;this.blocked=false;this.envelope=null}
+constructor(storage,ctx){this.storage=storage;this.ctx=ctx;this.blocked=false;this.envelope=null;this.compressedParts=new Map()}
 read(){
  const raw=this.storage.getItem(KEY);
  if(raw===null){
@@ -182,18 +243,17 @@ persist(s,cloudScopes=null,normalize=v=>v){
    let latest=candidate,updated=null;
    if(raw!==this.raw){
      if(!raw)throw conflict();
-     const disk=JSON.parse(raw);
+     const disk=decodeStored(JSON.parse(raw));
      if(disk.format!=='shenrenliu-workspace'||disk.version!==1)throw conflict();
      const decoded=e=>({...e,data:unpack(e.data)});
      latest=reconcile(decoded(this.envelope),decoded(candidate),decoded(disk));
      latest.data=pack(latest.data);
      updated=normalize(this.project(latest));
    }
-   const next=JSON.stringify(latest);
    checkOwner();
    if(this.storage.getItem(KEY)!==raw)throw conflict();
-   this.storage.setItem(KEY,next);
-   this.raw=next;this.envelope=latest;
+   const compressed=raw?.startsWith('{"format":"shenrenliu-workspace","version":2,"codec":"zlib"');
+   this.raw=writeWorkspace(this.storage,latest,this.compressedParts,compressed);this.envelope=latest;
    if(updated)for(const k of Object.keys(updated))if(!equal(s[k],updated[k]))s[k]=updated[k];
    return true;
  });
@@ -203,7 +263,12 @@ persist(s,cloudScopes=null,normalize=v=>v){
 withWriter(write){
  if(typeof this.storage.key!=='function')return write(()=>{});
  const prefix=KEY+'_writing_',marker=prefix+(globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2));
- this.storage.setItem(marker,String(Date.now()));
+ const reserve=KEY+'_lock_reserve';
+ try{this.storage.setItem(marker,String(Date.now()))}catch(e){
+  if(!quotaError(e)||this.storage.getItem(reserve)===null)throw e;
+  this.storage.removeItem(reserve);
+  this.storage.setItem(marker,String(Date.now()));
+ }
  try{
    for(let i=0;i<this.storage.length;i++){
      const k=this.storage.key(i);
@@ -213,9 +278,12 @@ withWriter(write){
      throw Object.assign(Error('另一页面正在保存，请在本页稍后重试。'),{name:'WorkspaceConflict'});
    }
    return write(()=>{if(this.storage.getItem(marker)===null)throw conflict()});
- }finally{this.storage.removeItem(marker)}
+ }finally{
+  this.storage.removeItem(marker);
+  try{if(this.storage.getItem(reserve)===null)this.storage.setItem(reserve,' '.repeat(256))}catch{/* Optional room for the next writer marker. */}
+ }
 }
 snapshot(){return clone(this.envelope)}
 }
-window.BANK_CORE={HOS,KEY,LEGACY,hash,id,validate,sameQuestionContent,compile,unpack,pack,Storage,MAPS};
+window.BANK_CORE={HOS,KEY,LEGACY,hash,id,validate,sameQuestionContent,compile,unpack,pack,decodeStored,writeWorkspace,Storage,MAPS};
 })();

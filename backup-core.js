@@ -31,6 +31,7 @@ function encode(payload,createdAt=new Date().toISOString()){
 function decode(text){
  if(typeof text!=='string'||new TextEncoder().encode(text).length>MAX_BYTES)throw Error('文件超过20MB或内容无效');
  let e;try{e=JSON.parse(text.replace(/^\uFEFF/,''),(k,v)=>{if(['__proto__','prototype','constructor'].includes(k))throw Error('不安全字段');return v})}catch(_){throw Error('文件内容不完整或不是学习备份，请选择原始TXT/JSON文件，不要复制聊天预览文字')}
+ if(e?.format==='shenrenliu-workspace'&&e.codec==='zlib'&&window.BANK_CORE){const expanded=JSON.stringify(window.BANK_CORE.decodeStored(e));return decode(expanded)}
  let createdAt=null,checked=false;
  if(e?.format==='shenrenliu-backup'){
   if(e.version!==1||!plain(e.payload)||e.checksum!=='crc32:'+crc32(JSON.stringify(e.payload)))throw Error('文件完整性校验失败，可能被截断或修改，请重新发送原文件');

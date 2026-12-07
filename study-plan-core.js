@@ -106,14 +106,15 @@
     const dailyNew=original;
     return {plan:{...p,dailyNew},remaining,days,required,dailyNew,overdue:active.filter(s=>s.due<day),excluded:all.length-active.length};
   }
-  function dueItems(p,all,day,at,spent=0,excluded=[],adaptive=false){
+  function dueItems(p,all,day,at,spent=0,excluded=[],adaptive=false,newFirst=false){
     const excludedSet=new Set(excluded);
     const startedToday=all.filter(s=>s.firstSlot===day).length;
     let left=p.dailyNew===undefined?Infinity:Math.max(0,p.dailyNew-startedToday);
     const eligible=all.filter(s=>!excludedSet.has(s.key)&&(s.due<=day||adaptive&&!p.dailyMinutes&&!s.introduced)&&(!s.retryAt||s.retryAt<=at));
-    eligible.sort((a,b)=>Number(b.introduced)-Number(a.introduced)||Number(b.lastRating==='again')-Number(a.lastRating==='again')||a.due.localeCompare(b.due)||a.order-b.order);
+    eligible.sort((a,b)=>(newFirst?-1:1)*(Number(b.introduced)-Number(a.introduced))||Number(b.lastRating==='again')-Number(a.lastRating==='again')||a.due.localeCompare(b.due)||a.order-b.order);
     if(p.dailyMinutes){
       const slots=Math.max(0,Math.min(p.dailyNew-spent,Math.ceil(remainingMs(p,day)/(1000*p.secondsPerTask)))),fresh=eligible.filter(s=>!s.introduced).slice(0,left);
+      if(newFirst)return [...fresh,...eligible.filter(s=>s.introduced)].slice(0,slots);
       // Keep some room for first encounters even when older reviews have accumulated.
       const freshQuota=p.dailyNew===1?(ordinal(day)-ordinal(p.start)+1)%2:Math.max(1,Math.floor(p.dailyNew/4));
       const reserve=Math.min(slots,fresh.length,Math.max(0,freshQuota-startedToday));
@@ -122,14 +123,18 @@
     }
     return eligible.filter(s=>{if(s.introduced)return true;if(left<=0)return false;left--;return true;});
   }
-  function tasks(p,day=today(),at=Date.now(),excluded=[],adaptive=false){
-    if(day>p.end||remainingMs(p,day)<=0)return [];
+  function tasks(p,day=today(),at=Date.now(),excluded=[],adaptive=false,newFirst=false){
+    if((day>p.end&&!adaptive)||remainingMs(p,day)<=0)return [];
     if(day<p.start){
       if(add(day,1)!==p.start)return [];
       return dueItems(p,Object.values(states(p,day)),day,at,usedToday(p,day),excluded).filter(s=>s.introduced);
     }
-    return dueItems(adaptive?replan(p,day,excluded).plan:p,Object.values(states(p,day)),day,at,usedToday(p,day),excluded,adaptive);
+    const all=Object.values(states(p,day));
+    const omitted=day>p.end?[...excluded,...all.filter(s=>!needsCatchup(p,s)).map(s=>s.key)]:excluded;
+    return dueItems(adaptive?replan(p,day,excluded).plan:p,all,day,at,usedToday(p,day),omitted,adaptive,newFirst);
   }
+  // After the target date, finish outstanding work without generating a new review cycle.
+  function needsCatchup(p,s){return !s.introduced||s.due<=p.end||s.lastDay>p.end&&s.lastRating==='again'}
   const usedToday=(p,day)=>p.dailyMinutes?Object.values(p.events).filter(e=>eventDay(e)===day).length:0;
   function advanceTasks(p,day=today(),at=Date.now(),excluded=[]){
     const target=add(day,1);
@@ -141,10 +146,10 @@
     const budget=p.dailyMinutes?Math.max(0,Math.min(p.dailyNew-usedToday(p,day),Math.ceil(remainingMs(p,day)/(1000*p.secondsPerTask)))):Infinity;
     return tomorrow.filter(s=>!s.introduced).slice(0,budget);
   }
-  function record(p,{id,key,rating,at=Date.now(),plannedFor}){
+  function record(p,{id,key,rating,at=Date.now(),plannedFor,catchup=false}){
     validate(p);if(p.events[id])return clone(p);
     const day=today(at),early=plannedFor===add(day,1)&&plannedFor>=p.start&&plannedFor<=p.end;
-    if(day>p.end||day<p.start&&!early)throw Error('当前时间超出计划日期');
+    if(day>p.end&&(!catchup||!needsCatchup(p,states(p,day)[key]))||day<p.start&&!early)throw Error('当前时间超出计划日期');
     const out=clone(p);
     out.events[id]=early?{key,rating,day:plannedFor,at:at+DAY,studiedAt:at}:{key,rating,day,at};
     validate(out);return out;
@@ -158,7 +163,7 @@
       }
     }
     validate(out);return out;}
-  function schedule(p,from=today(),projectCoverage=false,excluded=[],adaptive=false){
+  function schedule(p,from=today(),projectCoverage=false,excluded=[],adaptive=false,newFirst=false){
     const start=from<p.start?p.start:from,all=Object.values(states(p,start)),rows=[];
     if(adaptive)p=replan(p,start,excluded).plan;
     const end=ordinal(p.end);
@@ -167,7 +172,7 @@
     const first=ordinal(start);
     const horizon=first+all.length*(p.dailyNew===1?2:1);
     for(let d=first;d<=end||(projectCoverage&&covered<total&&d<=horizon);d++){
-      const day=date(d),at=(d+1)*DAY-8*3600000-1,items=dueItems(p,all,day,at,d===first?usedToday(p,day):0,excluded,adaptive);
+      const day=date(d),at=(d+1)*DAY-8*3600000-1,items=dueItems(p,all,day,at,d===first?usedToday(p,day):0,excluded,adaptive,newFirst);
       if(d<=end)rows.push({day,items});
       for(const s of items){
         if(!s.introduced)covered++;
@@ -180,5 +185,5 @@
   }
   const calendar=(p,from=today())=>schedule(p,from).rows;
   function sanitize(raw){const out={};if(!plain(raw))return out;for(const [id,p] of Object.entries(raw)){try{validate(p);if(id===p.id)out[id]=clone(p);}catch(_){/* Caller keeps the raw workspace backup. */}}return out;}
-  return {DAY,INTERVALS,questionKey,validKey,ordinal,date,today,add,eventDay,eventTime,remainingMs,advanceTasks,suggestedNew,estimateTime,orderedKeys,validate,create,states,tasks,record,merge,calendar,schedule,sanitize,replan};
+  return {DAY,INTERVALS,questionKey,validKey,ordinal,date,today,add,eventDay,eventTime,remainingMs,needsCatchup,advanceTasks,suggestedNew,estimateTime,orderedKeys,validate,create,states,tasks,record,merge,calendar,schedule,sanitize,replan};
 });

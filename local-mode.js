@@ -30,6 +30,8 @@
   setTimeout(()=>{if(!failed){reported=false;return}const d=box('deviceStorageDialog');d.setAttribute('aria-labelledby','deviceStorageTitle');
    d.innerHTML='<h2 id="deviceStorageTitle">这次进度还没有保存成功</h2><p>当前页面仍保留着你的作答，请先备份，再关闭或刷新。</p><p class="device-local-note" data-reason></p><div class="device-recovery"><button class="btn primary" data-export>导出当前学习备份</button><button class="btn" data-retry>重新检查保存</button><button class="btn" data-close>留在当前页面</button></div><p role="status"></p><details class="field"><summary>保存诊断（不含邮箱、题目和作答记录）</summary><textarea data-diagnostic readonly rows="7" aria-label="保存诊断"></textarea><button class="btn" data-diagnostic-download>下载诊断信息</button></details>';
    d.querySelector('[data-reason]').textContent=failureMessage(error);d.querySelector('[data-diagnostic]').value=diagnostic();
+   const exit=document.createElement('button');exit.type='button';exit.className='btn';exit.dataset.exitUnsaved='';exit.textContent='不保存，回首页';exit.onclick=()=>window.exitWithoutSaving();
+   d.querySelector('.device-recovery').append(exit);updateExitButton(d);
    d.querySelector('[data-export]').onclick=()=>{try{window.exportUnsavedData();d.querySelector('[role=status]').textContent='已发起备份下载，请确认文件已保存。';}catch(e){d.querySelector('[role=status]').textContent='导出未完成，请保留当前页面并下载诊断信息。';storageError(e,'导出当前备份');}};
    d.querySelector('[data-retry]').onclick=()=>{let ok=false;try{ok=window.retryLocalSave?.()===true;}catch(e){storageError(e,'重新检查保存')}d.querySelector('[role=status]').textContent=ok?'保存已恢复，可以继续学习。':'仍未保存成功，请先导出备份，并保留诊断信息。';};
    d.querySelector('[data-diagnostic-download]').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([diagnostic()],{type:'text/plain;charset=utf-8'}));a.href=url;a.download='神人刘_保存诊断.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);};
@@ -38,5 +40,8 @@
  }
  function saved(scope='store'){if(lastFailure?.stage.includes('恢复点')&&scope!=='progress')return;failed=false;reported=false;lastFailure=null;refresh();}
  function emailConnected(){choice='email';try{localStorage.setItem(KEY,choice);}catch(_){}}
- window.LOCAL_MODE={open,mount,decorate,storageError,failureMessage,saved,probe,emailConnected,isGuest:()=>choice==='guest'};
+ function updateExitButton(d){const exit=d.querySelector('[data-exit-unsaved]'),session=window.BANK_RUNTIME?.app?.getSession();if(exit)exit.hidden=!session||session.finished}
+ function showFailure(){const d=document.querySelector('#deviceStorageDialog');if(failed&&reported&&d&&!d.open){updateExitButton(d);d.showModal()}}
+ function dismissFailure(){failed=false;reported=false;lastFailure=null;document.querySelector('#deviceStorageDialog[open]')?.close();refresh()}
+ window.LOCAL_MODE={dismissFailure,showFailure,open,mount,decorate,storageError,failureMessage,saved,probe,emailConnected,isGuest:()=>choice==='guest'};
 })();

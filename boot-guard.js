@@ -38,6 +38,7 @@
     try {
       var raw = localStorage.getItem('shenrenliu_qbank_workspace_v1') || localStorage.getItem('shenrenliu_qbank_v1');
       if (!raw) { panel().querySelector('[data-boot-message]').textContent = '当前浏览器里没有找到学习记录。'; return; }
+      if(window.BANK_CORE){try{var parsed=JSON.parse(raw);if(parsed.codec==='zlib')raw=JSON.stringify(window.BANK_CORE.decodeStored(parsed));}catch(_){/* Preserve the original if decoding fails. */}}
       var a=document.createElement('a'), url=URL.createObjectURL(new Blob([raw], {type:'application/json'}));
       a.href=url; a.download='神人刘_原始学习记录备份.json'; a.click(); setTimeout(function(){URL.revokeObjectURL(url);},60000);
     } catch (error) { fail(error); }

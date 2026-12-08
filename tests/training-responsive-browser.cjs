@@ -85,7 +85,7 @@ fs.mkdirSync(out,{recursive:true});
   const calendarHeight=await page.locator('.plan-calendar').evaluate(e=>e.getBoundingClientRect().height);assert(calendarHeight<500);
   await page.locator('.plan-day summary').first().click();await noOverflow('expanded plan day 320');
   await page.getByRole('button',{name:/开始今天的学习/}).click();
-  await page.getByRole('button',{name:'直接看答案',exact:true}).click();
+  await page.getByRole('button',{name:'查看答案与解析',exact:true}).click();
   assert.equal(await page.locator('.plan-recall').count(),0);assert.equal(await page.locator('.mastery-control').count(),1);
   await page.locator('.mastery-control select').selectOption('new');
   assert.equal(await page.evaluate(()=>Object.values(Object.values(BANK_RUNTIME.app.getStore().learningPlans)[0].events).length),1);

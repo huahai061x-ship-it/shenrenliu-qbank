@@ -80,16 +80,16 @@ async function recite(page) {
     startStudy('sequence',[disputed,ready]); setReciteAnswerMode('manual');
   });
   const card=page.locator('.question-card');
-  for (const mode of ['查看本题答案','隐藏本题答案','查看本题答案']) {
+  for (const mode of ['查看答案与解析','收起答案与解析','查看答案与解析']) {
     await card.getByRole('button',{name:mode,exact:true}).click();
     await noticeCount(card,1,'背题 '+mode);
-    if (mode==='查看本题答案') {
+    if (mode==='查看答案与解析') {
       assert.match(await card.locator('.immediate-feedback').innerText(),/原题参考答案/);
       assert.doesNotMatch(await card.locator('.immediate-feedback').innerText(),/待核验|按原(?:题)?答案判/);
     }
   }
   await page.evaluate(()=>nextQ());
-  await card.getByRole('button',{name:'查看本题答案',exact:true}).click();
+  await card.getByRole('button',{name:'查看答案与解析',exact:true}).click();
   await noticeCount(card,0,'已核验普通题');
   assert.match(await card.locator('.option.correct').innerText(),/正确选项/);
 }

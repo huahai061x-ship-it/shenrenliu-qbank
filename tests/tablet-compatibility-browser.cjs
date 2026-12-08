@@ -92,7 +92,7 @@ const out=path.resolve('../../outputs/tablet-compat-20261114/after');fs.mkdirSyn
    const q=await create({width,touch,old:touch});await q.evaluate(()=>startStudy('sequence'));
    assert.equal(await q.locator('.page-turn.next').isVisible(),!touch);
    assert(await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-   if(touch){await q.locator('.option').first().tap();await q.getByRole('button',{name:'直接看答案',exact:true}).tap();assert(await q.locator('.option.correct').count()>0);}
+   if(touch){await q.locator('.option').first().tap();await q.getByRole('button',{name:'查看答案与解析',exact:true}).tap();assert(await q.locator('.option.correct').count()>0);}
    await q.screenshot({path:path.join(out,'viewport-'+width+'.png')});await q.context().close();
   }
   assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({results,errors},null,2));console.log(JSON.stringify({passed:results.length,results}));

@@ -22,7 +22,7 @@ async function main() {
   try {
     for (const [id, name, pending, width] of [
       ['forming_forging_2026', '锻造知识', 78, 390],
-      ['forming_casting_2026', '铸造知识', 123, 1366]
+      ['forming_casting_2026', '铸造知识', 122, 1366]
     ]) {
       const context = await browser.newContext({viewport:{width,height:900}, serviceWorkers:'block'});
       await context.addInitScript(()=>localStorage.setItem('shenrenliu_device_mode_v1','guest'));
@@ -64,7 +64,7 @@ async function main() {
       await page.getByRole('button',{name:/开始今天的学习/}).click();
       assert((await page.locator('.q-stem').innerText()).includes(question.stem.slice(0,6)));
       assert((await page.locator('#main').innerText()).includes('待核验'));
-      await page.getByRole('button',{name:'直接看答案',exact:true}).click();
+      await page.getByRole('button',{name:'查看答案与解析',exact:true}).click();
       assert((await page.locator('#main').innerText()).includes('原题参考答案')||(await page.locator('#main').innerText()).includes('原表'));
       await page.goto(base);await ready();
       await page.evaluate(()=>renderRealExamSetup());

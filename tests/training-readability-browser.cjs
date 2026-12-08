@@ -69,7 +69,7 @@ const out=path.resolve(process.env.TRAINING_TEST_OUTPUT||'../../outputs/training
   assert(await p.evaluate(id=>{const s=BANK_RUNTIME.app.getStore(),plan=s.learningPlans.plan_readability;return s.learning[id].attempts===1&&Object.keys(plan.events).length===1&&!STUDY_PLAN_CORE.tasks(plan,STUDY_PLAN_CORE.today(Date.now()),Date.now()).some(t=>t.key===STUDY_PLAN_CORE.questionKey(QUESTION_BANK.find(q=>q.id===id)))},firstId));
   await p.evaluate(()=>STUDY_PLANS.detail('plan_readability'));assert(await p.getByRole('button',{name:/继续今日计划/}).isVisible());await shot('plan-desktop');
   await p.getByRole('button',{name:/继续今日计划/}).click();assert(await p.evaluate(id=>BANK_RUNTIME.app.getSession().items.every(i=>i.q.id!==id),firstId));
-  await p.getByRole('button',{name:'直接看答案',exact:true}).click();
+  await p.getByRole('button',{name:'查看答案与解析',exact:true}).click();
   await p.locator('.mastery-control select').selectOption('mastered');
   const eventCount=await p.evaluate(()=>Object.keys(BANK_RUNTIME.app.getStore().learningPlans.plan_readability.events).length);assert.equal(eventCount,2);
   await p.locator('.mastery-control select').selectOption('fuzzy');assert.equal(await p.evaluate(()=>Object.keys(BANK_RUNTIME.app.getStore().learningPlans.plan_readability.events).length),eventCount);
@@ -89,7 +89,7 @@ const out=path.resolve(process.env.TRAINING_TEST_OUTPUT||'../../outputs/training
   }
   await p.goto('https://readability.test/?banks=forming_casting_2026');await ready();
   await p.evaluate(()=>startStudy('sequence',[QUESTION_BANK.find(q=>q.analysis?.topic==='CuP14磷源')]));
-  await p.getByRole('button',{name:'查看解析',exact:true}).click();
+  await p.getByRole('button',{name:'查看答案与解析',exact:true}).click();
   const explanations=p.locator('.structured-explanation .option-analysis li');
   assert(await explanations.count()>0);
   assert(await explanations.evaluateAll(items=>items.every(el=>{

@@ -44,7 +44,7 @@ const server=http.createServer((req,res)=>{
       await p.locator('.plan-day summary').first().click();await p.locator('.plan-day li').first().waitFor();assert.equal(await p.locator('.plan-day li').count(),20);
       await p.getByRole('button',{name:'确认保存这个计划'}).click();assert.equal(await p.evaluate(()=>Object.values(__V22_TEST__.getStore().learningPlans)[0].keys.length),bothCount);
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.getByRole('button',{name:/开始今天的学习/}).click();
-      await p.getByRole('button',{name:'直接看答案',exact:true}).click();await p.getByRole('button',{name:'还没记住',exact:true}).click();
+      await p.getByRole('button',{name:'查看答案与解析',exact:true}).click();await p.getByRole('button',{name:'还没记住',exact:true}).click();
       assert.equal(await p.evaluate(()=>Object.values(Object.values(__V22_TEST__.getStore().learningPlans)[0].events)[0].rating),'again');
       await p.getByRole('button',{name:'暂停保存，回首页',exact:true}).click();assert(await p.evaluate(()=>__V22_TEST__.getStore().recentSessions.length>0));
       await p.locator('.home-resume').click();

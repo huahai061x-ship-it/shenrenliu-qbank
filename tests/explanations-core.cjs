@@ -19,5 +19,5 @@ assert(E.validateBank({questions:[{type:'fill'}]}));
 const ctx=w.BANK_CORE.compile([bank],['hos_2026']);assert(ctx.questions.every(q=>q.analysis&&q.analysis.topic));
 const data=JSON.parse(fs.readFileSync('explanations/hos-analysis.json','utf8'));assert.equal(JSON.stringify(data),JSON.stringify(A));
 // The generation output must remain synchronized with the manually maintained notes.
-const expected=fs.readFileSync('hos-analysis.js','utf8');assert(expected.includes(JSON.stringify(data,null,2)));
+const expected=fs.readFileSync('hos-analysis.js','utf8').replace(/\r\n/g,'\n');assert(expected.includes(JSON.stringify(data,null,2)));
 console.log(`PASS 507逐题解析、${n}个选项理由、全部错判断改正、11题待核验、乱序文字绑定、空话及缺项拦截、填空豁免、运行时编译`);

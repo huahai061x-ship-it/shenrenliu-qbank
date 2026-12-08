@@ -6,7 +6,7 @@ const counts={};
 for(const type of ['single','multiple','judge','fill']){
   x=boot();x.w.$('#specialType').value=type;x.w.$('#fillLevel').value='enhanced';x.w.startSpecialRecite();
   let s=x.t.getSession();counts[type]=s.items.length;assert(s.items.length>0);assert(s.items.every(i=>i.renderType===type));assert.equal(s.mode,'special_recite');assert.equal(s.questionType,type);
-  const id=s.items[0].q.id;x.w.showAnswer();assert(x.main.innerHTML.includes('正确答案'));x.w.toggleFav(id);assert(x.t.getStore().favorites.includes(id));x.w.toggleReviewFlag(id);assert(x.t.getStore().reviewFlags[id]);x.w.nextQ();x.w.prevQ();
+  const id=s.items[0].q.id;x.w.showAnswer();assert(x.main.innerHTML.includes('正确答案'));x.w.toggleFav(id);assert(x.t.getStore().favorites.includes(id));assert(!x.main.innerHTML.includes('标记待复核'));x.w.nextQ();x.w.prevQ();
   x=boot();x.w.$('#specialType').value=type;x.w.$('#fillLevel').value='enhanced';x.w.$('#countBtns .active').dataset.n='20';x.w.beginSpecialExam();s=x.t.getSession();
   assert.equal(s.items.length,20);assert(s.items.every(i=>i.renderType===type));assert.equal(s.mode,'special_exam');assert.equal(s.questionType,type);assert.equal(new Set(s.items.map(i=>i.q.id)).size,20);
   let snap=x.t.getStore().lastSession;assert.equal(snap.questionType,type);x.w.resumeLastSession();s=x.t.getSession();assert.equal(s.questionType,type);

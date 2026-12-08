@@ -16,6 +16,6 @@ if(!main.innerHTML.includes('题号 1/45')||!main.innerHTML.includes('真实模�
 context.window.jumpQ(44);if(!main.innerHTML.includes('题号 45/45')||!main.innerHTML.includes('检查/交卷'))throw Error('末题交卷快捷按钮异常');
 bodyClasses.add('sheet-open');context.window.submitExam();if(bodyClasses.has('sheet-open'))throw Error('移动端交卷后页面滚动锁未解除');
 if(JSON.parse(store.shenrenliu_qbank_v1).examRotation.round!==1)throw Error('交卷后轮换记录未准确写入一次');
-context.window.renderReviewList();if(!main.innerHTML.includes('待复核清单'))throw Error('错题/复核清单入口异常');
-for(const name of ['toggleAnswerPanel','beginExam','beginRealExam','submitExam','renderReviewList'])if(typeof context.window[name]!=='function')throw Error(`${name}未正确导出`);
+if(typeof context.window.openReviewNote!=='undefined')throw Error('已移除的个人复核入口仍可用');
+for(const name of ['toggleAnswerPanel','beginExam','beginRealExam','submitExam','openBugFeedback'])if(typeof context.window[name]!=='function')throw Error(`${name}未正确导出`);
 console.log('运行时校验通过：首页自检、背题、固定快捷栏、下一题切换、考试与错题入口均正常。');

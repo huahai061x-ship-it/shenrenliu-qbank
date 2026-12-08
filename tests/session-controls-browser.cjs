@@ -55,8 +55,8 @@ async function run(browser,width,bank){
    await page.locator('#practiceScopeDialog .primary').click();
    const prefs=page.locator('.question-preferences'),answerMode=prefs.locator('.recite-controls select');
    await prefs.locator('summary').click();await answerMode.selectOption('manual');
-   await button('查看本题答案').click();assert(await page.locator('.structured-explanation').first().isVisible());
-   await button('隐藏本题答案').click();assert.equal(await page.locator('.structured-explanation').count(),0);
+   await button('查看答案与解析').click();assert(await page.locator('.structured-explanation').first().isVisible());
+   await button('收起答案与解析').click();assert.equal(await page.locator('.structured-explanation').count(),0);
    await answerMode.selectOption('always');assert(await page.locator('.structured-explanation').first().isVisible());
    await answerMode.selectOption('manual');await button('暂停保存，回首页').click();await expectReturn(entry,before,'新增继续进度后仍应回到原入口');
   }

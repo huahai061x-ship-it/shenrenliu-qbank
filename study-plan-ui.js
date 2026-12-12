@@ -140,15 +140,35 @@
     const target=C.add(day,1);
     return `<button class="btn" onclick="STUDY_PLANS.start('${p.id}','${target}')">提前学明天的新题（本轮${Math.min(batchSize(),n)}题）</button>`;
   }
+  function dailyProgress(p,day,states,forecast,excludedKeys){
+    const skipped=new Set(excludedKeys);
+    const active=states.filter(s=>!skipped.has(s.key));
+    const covered=active.filter(s=>s.introduced).length;
+    const left=forecast?.rows.find(row=>row.day===day)?.items||[];
+    const fresh=left.filter(s=>!s.introduced).length;
+    // The forecast includes retries still cooling down. Count each question once.
+    const pending=new Set(left.map(s=>s.key));
+    const attempted=active.filter(s=>s.lastDay===day&&s.firstSlot<=day&&!pending.has(s.key));
+    const deferred=attempted.filter(s=>s.lastRating==='again').length;
+    const done=attempted.length-deferred,total=attempted.length+left.length;
+    const meter=(name,n,max,info)=>`<div class="plan-meter"><div><b>${name}</b><strong>${n} / ${max} 题</strong></div>
+      <progress aria-label="${name}" aria-valuetext="${n} / ${max} 题" value="${n}" max="${max}"></progress><span>${info}</span></div>`;
+    if(!active.length)return '<p class="muted">当前范围的题目都已标记掌握。</p>';
+    const remaining=[left.length?`还剩新题 ${fresh} · 复习 ${left.length-fresh}`:'',deferred?`${deferred} 题转入后续复习`:''].filter(Boolean).join(' · ')||'今天的安排已完成';
+    const todayMeter=day<p.start?'':total?meter('今日完成',done,total,remaining):'<div class="plan-meter"><b>今日进度</b><span>今天暂无安排</span></div>';
+    return `<section class="plan-progress" aria-label="学习进度">${todayMeter}${meter('首轮已学',covered,active.length,`未开始 ${active.length-covered} 题${active.length<p.keys.length?' · 已排除掌握题 '+(p.keys.length-active.length)+' 道':''}`)}</section>`;
+  }
   function detail(id){
     A?.enterPage?.('plan-detail',()=>detail(id));
     const p=store().learningPlans?.[id];if(!p)return open();
     const day=today(),lookup=qmap(),excludedKeys=excluded(),tasks=taskList(p,day);
-    const waiting=Object.values(C.states(p,day)).filter(s=>s.retryAt>now()&&!excludedKeys.includes(s.key));
+    const states=Object.values(C.states(p,day));
+    const waiting=states.filter(s=>s.retryAt>now()&&!excludedKeys.includes(s.key));
     const retryAt=waiting.length?Math.min(...waiting.map(s=>s.retryAt)):0;
     const forecast=day<=p.end?C.schedule(p,day,false,excludedKeys,true,newFirst):tasks.length?{rows:[{day,items:tasks}]}:null;
     A.show(header(p.title,`${p.start} 至 ${p.end} · ${p.keys.length} 题`)+`
       <div class="q-actions plan-start-actions" data-plan-detail="${id}"><button class="btn" onclick="STUDY_PLANS.open()">全部计划</button>${batchControl(id)}<label class="plan-order">学习顺序 <select aria-label="学习顺序" onchange="STUDY_PLANS.setOrder(this.value,'${id}')"><option value="review">先复习旧题</option><option value="new" ${newFirst?'selected':''}>先背新题</option></select></label><button class="btn primary" onclick="STUDY_PLANS.start('${id}')" ${tasks.length?'':'disabled'}>${actionLabel(p)}（本轮${Math.min(batchSize(),tasks.length)}题）</button>${advanceButton(p,day)}</div>
+      ${dailyProgress(p,day,states,forecast,excludedKeys)}
       ${forecast?`<section class="plan-schedule" aria-labelledby="planScheduleTitle"><div class="plan-schedule-head"><h3 id="planScheduleTitle">每日安排</h3>${masteryOption(id)}</div>${calendarMarkup(p,day,forecast.rows)}</section>`:''}
       ${retryAt&&forecast?`<p class="notice" role="status">下一次错题重练从北京时间 ${new Date(retryAt+8*3600000).toISOString().slice(11,16)} 开始。</p>`:''}
       <section class="panel plan-guide plan-carryover"><div class="plan-guide-head"><h3>进度与复习</h3>${forecast?'':masteryOption(id)}</div>${progressMarkup(p,day,forecast,excludedKeys,lookup)}<details><summary>复习规则</summary>${reviewRules(p)}</details></section>

@@ -299,6 +299,22 @@ async function checkPracticeBurst(page) {
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.evaluate(()=>{navHome(true);renderRealExamSetup();beginRealExam()});
     await checkTouchChoicePreview(page,cdp);
+    // Recover from the tab journal alone, before pagehide or the queued full save.
+    const rapid=await page.evaluate(()=>{
+      const app=BANK_RUNTIME.app,paper=app.getSession(),saved=app.getStore().lastSession;
+      const indexes=paper.items.map((item,i)=>item.renderType==='single'?i:-1).filter(i=>i>=0).slice(0,3);
+      const sheet=document.querySelector('.answer-sheet');
+      jumpQ(indexes[0]);chooseOption(0);jumpQ(indexes[1]);chooseOption(1);jumpQ(indexes[2]);
+      const answers=indexes.map(i=>paper.items[i].answer);
+      const reused=sheet===document.querySelector('.answer-sheet');
+      const deferred=app.getStore().lastSession===saved;
+      resumeLastSession();
+      const restored=app.getSession();
+      return {reused,deferred,answers,after:indexes.map(i=>restored.items[i].answer),position:document.querySelector('.question-position').textContent,number:indexes[2]+1};
+    });
+    assert(rapid.reused&&rapid.deferred);
+    assert.deepEqual(rapid.after,rapid.answers);
+    assert.equal(Number(rapid.position.split('/')[0]),rapid.number);
     let option=page.locator('.option').first();await option.tap();
     assert.equal(await option.getAttribute('aria-pressed'),'true');
     const result=await page.evaluate(()=>{

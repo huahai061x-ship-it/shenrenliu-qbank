@@ -55,6 +55,7 @@ async function run(browser,width,bank){
    await page.locator('#practiceScopeDialog .primary').click();
    const prefs=page.locator('.question-preferences'),answerMode=prefs.locator('.recite-controls select');
    await prefs.locator('summary').click();await answerMode.selectOption('manual');
+   assert.equal(await prefs.locator('button[onclick*=revealReciteAnswer]').count(),0);
    await button('查看答案与解析').click();assert(await page.locator('.structured-explanation').first().isVisible());
    await button('收起答案与解析').click();assert.equal(await page.locator('.structured-explanation').count(),0);
    await answerMode.selectOption('always');assert(await page.locator('.structured-explanation').first().isVisible());
@@ -68,6 +69,8 @@ async function run(browser,width,bank){
    for(let i=0;i<11;i++){startPracticeBatch(46);last=BANK_RUNTIME.app.getSession().items.map(i=>i.q.id);if(i===9)tenth=last;if(i<10)last.forEach(id=>used.add(id))}
    return [used.size,last.filter(id=>tenth.includes(id)).length];});assert.deepEqual(cycle,[460,0]);
   await page.evaluate(()=>{navHome(true);renderRealExamSetup();beginRealExam()});
+  assert.equal(await page.locator('.exam-question-actions,.exam-lock-note,.question-answer-actions,.immediate-feedback,.explanation').count(),0);
+  assert.equal(await page.locator('.question-card').getByText('考试中隐藏答案、解析和原题截图').count(),0);
   assert.deepEqual(await page.evaluate(()=>BANK_RUNTIME.app.getSession().items.reduce((total,i)=>(total[i.renderType]=(total[i.renderType]||0)+1,total),{})),{single:30,judge:10,multiple:10});
   if(width>600){
    await button('向右收起答题卡').click();assert(await page.locator('#answerPanel').isHidden());

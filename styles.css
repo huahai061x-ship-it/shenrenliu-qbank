@@ -43,7 +43,6 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:
 /* v1.3-RC1: exam timing / candidate release polish */
 .exam-timebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 14px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--brand) 24%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--brand) 5%,var(--panel));font-size:13px}.exam-timebar b{font-variant-numeric:tabular-nums;font-size:15px}.exam-timebar small{margin-left:auto;color:var(--muted)}
 .side-timing{margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;display:flex;justify-content:space-between;align-items:center}.side-timing b{font-variant-numeric:tabular-nums}
-.exam-lock-note{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;min-height:38px}
 .timing-summary{grid-template-columns:repeat(3,1fr)}.big-time{font-size:28px;font-weight:900;margin-top:7px;font-variant-numeric:tabular-nums}.timing-item.slow-alert{border-color:color-mix(in srgb,var(--warn) 55%,var(--line));background:color-mix(in srgb,var(--warn) 6%,var(--panel))}.slow-badge{display:inline-block;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--warn) 14%,var(--panel));color:var(--warn);font-weight:800}.timing-details{margin-top:16px}.timing-details summary{cursor:pointer;font-weight:800}.timing-all-list{display:grid;gap:6px;margin-top:12px}.timing-row{display:grid;grid-template-columns:1fr auto 22px;gap:10px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--panel);color:var(--text)}.timing-row b{font-variant-numeric:tabular-nums}.timing-row em{font-style:normal;font-weight:900}.timing-row.ok em{color:var(--good)}.timing-row.bad em{color:var(--bad)}
 .history-list li{align-items:center}.history-list small{display:block;margin-top:4px;color:var(--muted)}.history-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:900px){.timing-summary{grid-template-columns:1fr 1fr 1fr}}
@@ -266,7 +265,7 @@ details[open]>.question-preferences-body,details[open]>.confidence-box{animation
   .q-actions .btn:hover:not(:disabled),.search-pager .btn:hover:not(:disabled){box-shadow:0 2px 7px color-mix(in srgb,var(--brand) 16%,transparent)}
 }
 /* Training: one navigation strip, readable forms, separate phone and larger layouts. */
-.question-inline-nav,.exam-question-actions>.right{display:none}
+.question-inline-nav{display:none}
 .question-session-header h2,.plan-content h2,.exam-setup h2{overflow-wrap:anywhere}
 .question-session-header>.q-actions{flex-shrink:0;margin-top:0}
 .question-session-header .btn,.question-card .btn,.answer-panel .btn,.exam-setup .btn,.plan-content .btn,.result-content .btn,.practice-complete .btn{min-height:44px}

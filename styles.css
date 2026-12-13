@@ -1602,7 +1602,7 @@ body:has(.modal:not(.hidden, [hidden]), dialog:modal) #luluHomeButton .lulu-scen
    Retain measured heights when scrolling back to an expanded explanation. */
 @supports (contain-intrinsic-block-size:auto 500px){
  @media screen{
-  .graded-paper .graded-card{content-visibility:auto;contain-intrinsic-block-size:auto 530px}
+  .graded-paper .graded-card:nth-of-type(n+5){content-visibility:auto;contain-intrinsic-block-size:auto 530px}
  }
 }
 /* The fixed controls scroll over text. Avoid re-blurring the moving surface. */

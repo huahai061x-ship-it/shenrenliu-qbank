@@ -27,15 +27,17 @@ const root=path.resolve('dist'),origin='https://history.test';
    assert.equal(await page.locator('#main h2').first().textContent(),heading);
    if(mode==='real')assert.equal(await page.locator('#realExamRule').inputValue(),'strict');
   }
-  for(const [kind,heading] of [['fav','收藏夹'],['wrong','错题本']]){
+  for(const [kind,heading] of [['fav','收藏题'],['wrong','错题本']]){
    await page.evaluate(kind=>{navHome(true);if(kind==='fav')renderFavoriteBook();else renderWrongBook()},kind);
    await history().click();await page.getByRole('button',{name:'返回上一页',exact:true}).click();
-   assert(await page.getByRole('heading',{name:heading,exact:true}).isVisible());
+   assert(await page.getByRole('heading',{name:'错题本',exact:true}).isVisible());
+   assert.match(await page.locator('.book-tabs [aria-pressed=true]').innerText(),kind==='fav'?/收藏的题目/:/^错题/);
    await page.evaluate(kind=>renderCollectionExamSetup(kind),kind);await history().click();
    await page.goBack();
    assert(await page.getByRole('heading',{name:heading+'测试',exact:true}).isVisible());
    await page.getByRole('button',{name:'返回',exact:true}).click();
-   assert(await page.getByRole('heading',{name:heading,exact:true}).isVisible());
+   assert(await page.getByRole('heading',{name:'错题本',exact:true}).isVisible());
+   assert.match(await page.locator('.book-tabs [aria-pressed=true]').innerText(),kind==='fav'?/收藏的题目/:/^错题/);
   }
   const data=await page.evaluate(()=>{
    navHome(true);renderRealExamSetup();beginRealExam();const s=BANK_RUNTIME.app.getSession();
@@ -47,6 +49,12 @@ const root=path.resolve('dist'),origin='https://history.test';
    return {ids:r.ids,score:r.score,note:r.paperNotes[16].why,answers:r.userAnswers,paper:r.paperId};
   });
   await page.evaluate(()=>{closeEasterEgg();reviewCurrentSession()});
+  for(const index of [42,4,29,16]){
+   await page.locator('.graded-toolbar select').selectOption(String(index));
+   await page.evaluate(()=>new Promise(done=>{let frames=5;function tick(){if(--frames)requestAnimationFrame(tick);else done()}requestAnimationFrame(tick)}));
+   const gap=await page.locator('#graded-'+index).evaluate(card=>card.getBoundingClientRect().top-document.querySelector('.graded-toolbar').getBoundingClientRect().bottom);
+   assert(gap>=0&&gap<55,'Jump leaves the question below the sticky toolbar: '+gap);
+  }
   await page.locator('#graded-16 .guessed-answer').click();
   await page.locator('#graded-16 .graded-explanation summary').click();
   await page.locator('#graded-16').evaluate(e=>e.scrollIntoView());

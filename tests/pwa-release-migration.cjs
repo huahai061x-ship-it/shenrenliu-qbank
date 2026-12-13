@@ -30,6 +30,7 @@ async function main() {
     p.on('pageerror',e=>errors.push(e.message));
     const home='http://127.0.0.1:'+server.address().port+'/shenrenliu-qbank/?banks=sinotruk_culture_2025_official';
     const ready=async version=>p.waitForFunction(v=>!!(window.BANK_RUNTIME?.app&&navigator.serviceWorker.controller&&document.querySelector('meta[name="build-version"]').content===v),version,{timeout:60000});
+    await ctx.addInitScript(()=>localStorage.setItem('shenrenliu_device_mode_v1','guest'));
     await p.goto(home);await ready(oldVersion);
     await p.waitForFunction(()=>PWA_INSTALL.state.updateStatus==='latest'&&!PWA_INSTALL.state.checking);
     const exam=await p.evaluate(()=>{
@@ -51,6 +52,13 @@ async function main() {
       try{return applyPwaUpdate();}finally{Storage.prototype.setItem=original;}
     });
     assert.equal(saved,false);assert.equal(await p.evaluate(()=>PWA_INSTALL.state.reloadRequested),false);
+    // A failed save opens a second dialog on builds with local storage diagnostics.
+    if(await p.evaluate(()=>!!window.LOCAL_MODE?.showFailure)){
+      const diagnostic=p.locator('#deviceStorageDialog');
+      await diagnostic.locator('[data-retry]').click();
+      if(await diagnostic.isVisible())await diagnostic.locator('[data-close]').click();
+      assert.equal(await p.evaluate(()=>BANK_RUNTIME.app.getSession().paperId),exam.id);
+    }
     await Promise.all([p.waitForEvent('load'),p.locator('#requiredUpdateButton').click()]);
     await ready(newRelease.version);
     assert.equal(await p.evaluate(()=>BANK_RUNTIME.app.getStore().lastSession.paperId),exam.id);

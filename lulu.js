@@ -418,14 +418,95 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     }
     return {attachCheeks,suspend,dispose(){suspend();cheeks?.dispose();listeners.forEach(remove=>remove())}};
   }
+  // Subscribe only while the opted-in portrait is live. Sensor samples never leave this closure.
+  let enabled=false, unsubscribe, motionButton;
+  function motionLabel(){
+    if(!motionButton)return;
+    motionButton.hidden=!(navigator.maxTouchPoints>0 && window.isSecureContext && window.DeviceMotionEvent && 'IntersectionObserver' in window);
+    motionButton.textContent=enabled?'关闭体感':'开启体感';
+    motionButton.setAttribute('aria-pressed',String(enabled));
+  }
+  function motionNote(text){
+    const hint=document.querySelector('#luluTouchHint'),status=document.querySelector('#luluActionStatus');
+    if(status)status.textContent=text;
+    if(hint)hint.textContent=text;
+  }
+  async function toggleMotion(){
+    const button=motionButton;
+    if(enabled){enabled=false;update();motionNote('点按或拖动头像');return}
+    if(reduce.matches){motionNote('已开启减少动态效果');return}
+    button.disabled=true;
+    try{
+      const Sensor=window.DeviceMotionEvent;
+      if(Sensor.requestPermission && await Sensor.requestPermission()!=='granted')throw Error();
+      if(motionButton!==button)return;
+      enabled=true;update();
+    }catch{if(motionButton===button)motionNote('未获运动权限，可拖动头像')}
+    finally{button.disabled=false}
+  }
+  function listenMotion(scene){
+    let base,last,frame=0,roll=0,nod=0,x=0,y=0,lastShake=-Infinity,settle,resetNote;
+    const limit=v=>Math.max(-1,Math.min(1,v));
+    const missing=setTimeout(()=>{
+      enabled=false;update();motionNote('未收到体感数据，可拖动头像')
+    },5000);
+    function draw(){
+      frame=0;
+      if(scene.hasAttribute('data-touch-part')||scene.hasAttribute('data-action'))return;
+      roll+=(x-roll)*.32;nod+=(y-nod)*.32;
+      const active=Math.abs(roll)+Math.abs(nod)>.045;
+      scene.toggleAttribute('data-lean',active);
+      if(active){
+        const set=(name,value,unit)=>scene.style.setProperty('--lean-'+name,value.toFixed(2)+unit);
+        set('roll',roll*7,'deg');set('nod',nod*3,'%');
+        set('eye-x',-roll*11,'px');set('eye-y',nod*7,'px');
+      }
+      if(Math.abs(x-roll)+Math.abs(y-nod)>.015)frame=requestAnimationFrame(draw);
+    }
+    function sample(e){
+      const g=e.accelerationIncludingGravity,a=e.acceleration,r=e.rotationRate;
+      if(![g?.x,g?.y,a?.x,a?.y,a?.z,r?.alpha,r?.beta,r?.gamma].some(Number.isFinite))return;
+      clearTimeout(missing);
+      const angle=window.screen.orientation?.angle??window.orientation??0;
+      const now=performance.now(),gx=g?.x||0,gy=g?.y||0,gz=g?.z||0;
+      if(!base||base.angle!==angle){base={gx,gy,angle};last={gx,gy,gz}}
+      const jolt=Math.max(Math.hypot(a?.x||0,a?.y||0,a?.z||0),Math.hypot(gx-last.gx,gy-last.gy,gz-last.gz));
+      last={gx,gy,gz};
+      if(scene.hasAttribute('data-touch-part')||scene.hasAttribute('data-action'))return;
+      const rad=angle*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad);
+      const dx=(gx-base.gx)/5+(r?.gamma||0)/260+(a?.x||0)/12;
+      const dy=(gy-base.gy)/5+(r?.beta||0)/260+(a?.y||0)/12;
+      x=limit(dx*cos-dy*sin+(r?.alpha||0)/320);
+      y=limit(dx*sin+dy*cos);
+      if((jolt>8||Math.hypot(r?.alpha||0,r?.beta||0,r?.gamma||0)>280)&&now-lastShake>1100){
+        lastShake=now;scene.dataset.startled='';
+        clearTimeout(settle);settle=setTimeout(()=>delete scene.dataset.startled,720);
+        motionNote('哎呀，橘子差点掉了！');
+        clearTimeout(resetNote);resetNote=setTimeout(()=>motionNote('轻轻倾斜或摇一摇'),1800)
+      }
+      if(!frame && Math.abs(x-roll)+Math.abs(y-nod)>.025)frame=requestAnimationFrame(draw);
+    }
+    window.addEventListener('devicemotion',sample,{passive:true});
+    return ()=>{
+      window.removeEventListener('devicemotion',sample);cancelAnimationFrame(frame);
+      clearTimeout(missing);clearTimeout(settle);clearTimeout(resetNote);
+      motionNote('点按或拖动头像');
+      delete scene.dataset.lean;delete scene.dataset.startled;
+      for(const n of ['roll','nod','eye-x','eye-y'])scene.style.removeProperty('--lean-'+n)
+    }
+  }
   function update(){
     if(!stage)return;
+    motionLabel();
     if(document.hidden)clearActivity();
     const available=!document.hidden && (visible||!('IntersectionObserver' in window));
     if(available && !handlers)handlers=bindPortrait(stage.parentElement);
     if(!available && handlers){handlers.dispose();handlers=null;}
     if(reduce.matches)handlers?.suspend();
     const live=visible && !document.hidden && !reduce.matches;
+    if(enabled && live && loaded){
+      if(!unsubscribe){motionNote('轻轻倾斜或摇一摇');unsubscribe=listenMotion(stage)}
+    }else if(unsubscribe){unsubscribe();unsubscribe=null}
     stage.toggleAttribute('data-live',live && loaded);
     stage.toggleAttribute('data-layered',loaded && !reduce.matches);
     if(live && loaded){
@@ -440,6 +521,9 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
   }
   function stop(){
     if(!stage)return;
+    unsubscribe?.();unsubscribe=null;
+    if(motionButton)motionButton.onclick=null;
+    motionButton=null;
     observer?.disconnect();observer=null;
     clearActivity();
     handlers?.dispose();handlers=null;
@@ -456,6 +540,8 @@ window.LULU={mount,stop,pauseSpeech:stop,nextLine,react,LINES,imageMarkup,loadIm
     const picture=button?.querySelector('img');
     if(!picture)return;
     style.media='all';
+    motionButton=document.querySelector('#luluMotionButton');
+    if(motionButton)motionButton.onclick=toggleMotion;
     window.LULU.stop=leaveHome;
     document.addEventListener('visibilitychange',update);
     stage=button.querySelector('.lulu-scene');

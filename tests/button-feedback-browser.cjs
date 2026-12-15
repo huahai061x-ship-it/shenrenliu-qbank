@@ -4,6 +4,62 @@ const fs = require('node:fs/promises');
 const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const root = path.resolve('dist'), origin='https://interaction.test';
 
+async function checkQuestionBoxes(page) {
+  await page.goto(origin+'/?banks=forming_casting_2026');
+  await page.waitForFunction(()=>!!window.BANK_RUNTIME?.app);
+  await page.evaluate(()=>{startStudy('sequence');setThinkBeforeSelect(false)});
+  const sheet=page.locator('#answerPanel');
+  const controls=page.locator('.is-graded button.btn');
+  async function measure(buttons) {
+    const sizes=await buttons.evaluateAll(nodes=>nodes.map(el=>{
+      const rect=el.getBoundingClientRect(), range=document.createRange();
+      range.selectNodeContents(el);
+      const text=range.getBoundingClientRect();
+      return {label:el.textContent,w:rect.width,h:el.offsetHeight,x:rect.x,y:rect.y,
+        dx:Math.abs(text.left+text.right-rect.left-rect.right)/2,
+        dy:Math.abs(text.top+text.bottom-rect.top-rect.bottom)/2,
+        inset:Math.min(text.left-rect.left,rect.right-text.right,text.top-rect.top,rect.bottom-text.bottom)};
+    }));
+    for(const s of sizes)assert(s.h>=44&&s.inset>=1&&s.dx<=3&&s.dy<=3,JSON.stringify(s));
+    return sizes;
+  }
+  for(const width of [320,390,430]){
+    await page.setViewportSize({width,height:844});
+    await page.locator('.quick-nav .index-btn').tap();
+    await sheet.locator('.sheet-range select').selectOption('8');
+    await sheet.locator('.sheet-item').filter({hasText:/^401$/}).first().waitFor();
+    await sheet.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    const header=await measure(sheet.locator('.answer-panel-head .btn'));
+    assert.equal(header.length,2);
+    assert.equal(header[0].h,header[1].h);
+    await sheet.locator('.answer-panel-close').tap();
+    await page.locator('#answerPanel.open').waitFor({state:'detached'});
+  }
+  await page.evaluate(()=>{
+    const i=BANK_RUNTIME.app.getSession().items.findIndex(item=>item.q.sourceQuestionId===183);
+    if(i<0)throw Error('铸造原题183缺失');
+    jumpQ(i);
+    document.querySelector('.option').click();
+    checkStudy();
+  });
+  await controls.first().waitFor();
+  for(const width of [320,390,430,600,601,768,844,1366]){
+    await page.setViewportSize({width,height:844});
+    for(let n=0;n<2;n++){
+      const sizes=await measure(controls);
+      assert.equal(sizes.length,3);
+      const [source,feedback,favorite]=sizes;
+      assert.equal(feedback.y,favorite.y);
+      assert(Math.abs(feedback.w-favorite.w)<1&&feedback.x+feedback.w<favorite.x);
+      assert.equal(source.h,feedback.h);
+      assert.equal(feedback.h,favorite.h);
+      if(source.y===feedback.y)assert(Math.abs(source.w-feedback.w)<1&&source.x+source.w<feedback.x);
+      else assert(source.y+source.h<feedback.y);
+      await controls.last().evaluate(el=>el.click());
+    }
+  }
+}
+
 async function checkGlassNavigation(page, cdp) {
   const defaultTransparency = [{name:'prefers-reduced-transparency',value:'no-preference'}];
   await cdp.send('Emulation.setEmulatedMedia',{features:defaultTransparency});
@@ -365,6 +421,7 @@ async function checkPracticeBurst(page) {
     await checkRevealedChoices(page,cdp);
     await checkNativeChoiceLabels(page,cdp);
     await checkGlassNavigation(page,cdp);
+    await checkQuestionBoxes(page);
     assert.deepEqual(errors,[]);
     console.log('PASS 真触摸预显、边缘拖出和长按取消、单选改选恢复、显示解析时保留判分色、键盘与减少动效。考试多选四次点选同步整卷写入 0 次，合并后 1 次。立即刷新、切后台和重复交卷通过。单次点击处理耗时（Chrome，毫秒）',result.times);
   } finally {await browser.close();}

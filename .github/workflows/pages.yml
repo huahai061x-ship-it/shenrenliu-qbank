@@ -95,6 +95,9 @@ jobs:
           node tests/cloud-sync-transport.cjs
           node tests/cloud-login-fast.cjs
           node tests/cloud-sync-performance.cjs
+          node tests/cloud-sync-checkpoint.cjs
+          node tests/cloud-sync-schedule.cjs
+          node tests/cloud-inline-sync.cjs
           node tests/cloud-request-recovery.cjs
           node tests/cloud-full-sync-core.cjs
           node tests/study-plan-core.cjs
@@ -126,6 +129,9 @@ jobs:
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_PATH=$RUNNER_TEMP/qbank-browser/node_modules/playwright-core" >> "$GITHUB_ENV"
           echo "FORMING_SCREENSHOTS=$RUNNER_TEMP/forming-screenshots" >> "$GITHUB_ENV"
+      - name: Test cloud sync on simulated devices with a local database
+        timeout-minutes: 5
+        run: node tests/cloud-sync-devices.cjs
       - name: Test revised question banks in Chrome
         run: |
           node tests/forming-editions-browser.cjs

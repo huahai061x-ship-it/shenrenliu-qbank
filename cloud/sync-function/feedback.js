@@ -23,9 +23,9 @@ async function service(repo,request,uid){
   }
   if(!ID.test(request.id))throw Error('反馈编号无效');
   if(request.action==='feedbackDetail'){
-    const result=await repo.transaction(owner,request.id,record=>({changed:false,record}));
-    if(result.record?.kind!=='feedback')throw Error('未找到这条反馈');
-    return {feedbackItem:{...summary(result.record),value:result.record.value}};
+    const record=await repo.feedbackDetail(owner,request.id);
+    if(record?.kind!=='feedback')throw Error('未找到这条反馈');
+    return {feedbackItem:{...summary(record),value:record.value}};
   }
   let value=request.value;
   if(P.manifest(value)){

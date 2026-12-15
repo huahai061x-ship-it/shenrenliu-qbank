@@ -1,11 +1,14 @@
 (() => {
   'use strict';
   const C=window.CLOUD_SYNC_CORE,CONFIG=window.QBANK_CLOUD_CONFIG||{},PREFIX='shenrenliu_cloud_v1_'+encodeURIComponent(CONFIG.envId||'disabled')+'_',BINDING=PREFIX+'owner';
-  let app,transport,connecting,user=null,state=null,observed={},home=true,applying=false,busy=false,captureTimer=null,syncTimer=null,otpEmail='',otpDraft='',otpBusy='',codeTimer=null,codeSentAt=0,lastError='',lastSync=0,preview=null,epoch=0,previewLocal=null,accountLoading=false,activeSync=null,lastForeground=0,adapterEpoch=0;
+  let app,transport,connecting,user=null,state=null,observed={},home=true,applying=false,busy=false,syncTimer=null,otpEmail='',otpDraft='',otpBusy='',codeTimer=null,codeSentAt=0,lastError='',lastSync=0,preview=null,epoch=0,previewLocal=null,accountLoading=false,activeSync=null,lastForeground=0,adapterEpoch=0;
   let bootstrapRetry=null,bootstrapAttempts=0,bootstrapInterrupted=false;
-  const handoffPollMs=3000,idlePollMs=12000,handoffWindowMs=18000;
-  let handoffUntil=0,lastHomeCheck=0,cacheWritePending=false;
-  function startHandoffWindow(){handoffUntil=Date.now()+handoffWindowMs;}
+  const handoffPollMs=3000,handoffWindowMs=18000,initialPollMs=12000,maxPollMs=120000;
+  const progressWindowMs=15000,progressLimit=5,positions=new Set();
+  let handoffUntil=0,lastHomeCheck=0,idlePollMs=initialPollMs,cacheWritePending=false;
+  let syncDue=0,localDirty=false,retryAt=0,retryDelay=0;
+  function startHandoffWindow(){handoffUntil=Date.now()+handoffWindowMs;idlePollMs=initialPollMs;}
+  function hasPending(){return !!state?.approved&&Object.keys(state.pending).some(id=>!state.conflicts[id]);}
   const snapshotHashes=new WeakMap();
   const deferred=()=>Object.assign(Error('回到首页后继续接收学习记录'),{code:'HOME_SYNC_DEFERRED'});
   const temporary=error=>window.createQbankCloudbase?.temporaryFailure?.(error)??/REQUEST_CANCELED|ECONN|ETIMEDOUT|network|failed to fetch|timeout|网络|超时|连接中断/i.test(String(error?.code||'')+' '+String(error?.message||error));
@@ -23,7 +26,7 @@
       authenticate(identity,true).catch(()=>{});
     },delay);
   }
-  const uid=()=>(window.QBANK_COMPAT?.uuid() || crypto.randomUUID()).replace(/-/g,''),cacheKey=()=>PREFIX+encodeURIComponent(user.uid),status=()=>!CONFIG.enabled?'云同步尚未启用':!user?(lastError||'未登录'):accountLoading?'正在连接学习记录':busy?'正在同步学习数据':lastError||(Object.keys(state?.conflicts||{}).length?'有差异待处理':Object.keys(state?.pending||{}).length?'有待同步变更':lastSync?'已同步全部学习数据':'尚未同步');
+  const uid=()=>(window.QBANK_COMPAT?.uuid() || crypto.randomUUID()).replace(/-/g,''),cacheKey=()=>PREFIX+encodeURIComponent(user.uid),status=()=>!CONFIG.enabled?'云同步尚未启用':!user?(lastError||'未登录'):accountLoading?'正在连接学习记录':busy?'正在同步学习数据':lastError||(Object.keys(state?.conflicts||{}).length?'有差异待处理':localDirty||Object.keys(state?.pending||{}).length?'有待同步变更':lastSync?'已同步全部学习数据':'尚未同步');
   function persist(){
     cacheWritePending=true;
     localStorage.setItem(cacheKey(),JSON.stringify(C.compactState(state,snapshotHashes)));
@@ -42,7 +45,7 @@
     const button=document.querySelector('#cloudAccountButton');
     if(button){
       button.hidden=!CONFIG.enabled;
-      const mode=!user?'signed-out':busy||accountLoading?'syncing':lastError?'error':Object.keys(state?.conflicts||{}).length?'attention':!state?.approved?'confirm':Object.keys(state?.pending||{}).length?'pending':lastSync?'synced':'pending';
+      const mode=!user?'signed-out':busy||accountLoading?'syncing':lastError?'error':Object.keys(state?.conflicts||{}).length?'attention':!state?.approved?'confirm':localDirty||Object.keys(state?.pending||{}).length?'pending':lastSync?'synced':'pending';
       const errorLabel=temporary(lastError)?'连接待重试':/会话|验证码|重新登录|登录账号/.test(lastError)?'登录待检查':/保存|缓存|空间|备份/.test(lastError)?'保存待检查':'同步待检查';
       const label={'signed-out':'邮箱登录',syncing:'同步中',error:errorLabel,attention:'待处理',confirm:'待确认',pending:'待同步',synced:'已同步'}[mode],email=user?.email||'我的学习账号';
       button.setAttribute('data-sync-state',mode);
@@ -54,24 +57,81 @@
     const hint=document.querySelector('#studyStorageHint');if(hint)hint.textContent=user&&state?.approved?'学习记录已关联账号，换设备登录即可继续':'当前使用本机记录，登录账号后可跨设备同步';const node=document.querySelector('#cloudSyncStatus');if(node)node.textContent=status();
   }
   function capture(){if(!user||!state||!state.approved||applying)return;const now=current();const pending=C.capture(observed,now,state.pending,state.records,uid,snapshotHashes),dirty=Object.keys(pending).some(id=>pending[id].id!==state.pending[id]?.id);state.pending=pending;for(const id of Object.keys(state.conflicts))if(pending[id])state.conflicts[id].local=C.clone(pending[id]);observed=now;state.baseline=now;if(dirty)persist();updateStatus();}
-  function changed(){
-    if(!user||applying||!state?.approved||captureTimer)return;
-    captureTimer=setTimeout(()=>{
-      captureTimer=null;
-      try{capture();if(Object.keys(state.pending).some(id=>!state.conflicts[id]))schedule(0);}
-      catch(_){lastError='同步变更未能保存，请先导出备份';updateStatus();}
-    },250);
+  // saveStore has already committed locally. Delay the expensive diff, never the local save.
+  function changed(progress){
+    if(!user||!state?.approved)return;
+    if(!localDirty){localDirty=true;updateStatus();}
+    if(document.hidden){flushBackground();return;}
+    if(progress&&Number.isInteger(progress.index)){
+      positions.add(JSON.stringify([progress.paperId,progress.index]));
+      schedule(positions.size>=progressLimit?0:progressWindowMs);
+    }else schedule(250);
   }
-  function schedule(delay=400){if(syncTimer)clearTimeout(syncTimer);syncTimer=setTimeout(()=>{syncTimer=null;sync();},delay);}
+  function cancelSchedule(){
+    if(syncTimer!==null)clearTimeout(syncTimer);
+    syncTimer=null;syncDue=0;positions.clear();
+  }
+  // New edits can bring a deadline forward, but never postpone the first edit indefinitely.
+  function schedule(delay=400){
+    const now=Date.now(),due=Math.max(now+delay,retryAt);
+    if(syncTimer!==null&&syncDue<=due)return;
+    if(syncTimer!==null)clearTimeout(syncTimer);
+    syncDue=due;
+    syncTimer=setTimeout(()=>{
+      syncTimer=null;syncDue=0;
+      // An in-flight request may have failed since this edit was scheduled.
+      if(retryAt>Date.now())schedule(0);else sync();
+    },due-now);
+  }
   async function connect(){if(transport)return transport;connecting ||= window.createQbankCloudbase(CONFIG);try{return transport=await connecting;}finally{connecting=null;}}
-  function knownVersions(){const versions={};for(const [id,row] of Object.entries(state?.records||{})){if(state.pending[id]||state.conflicts[id])continue;const item=observed[id],value=item?.value??null;if(row.hash?(snapshotHashes.get(item)||window.CLOUD_SYNC_PAYLOAD?.fingerprint(value))===row.hash:C.same(row.value,value))versions[id]=row.rev;}return versions;}
-  async function getRemote(valid=()=>true,incremental=false){
+  function alreadyStored(id,rev){
+    const row=state.records[id];
+    if(!row||row.rev!==rev||state.pending[id]||state.conflicts[id])return false;
+    const item=observed[id],value=item?.value??null;
+    return row.hash?(snapshotHashes.get(item)||window.CLOUD_SYNC_PAYLOAD?.fingerprint(value))===row.hash:C.same(row.value,value);
+  }
+  const validToken=value=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
+  // A full pass also heals data saved during a server rollback or by older tools.
+  // Recheck previously unknown questions when a new bank is loaded.
+  let catalog,questionCount,catalogHash;
+  function catalogId(){
+    const questions=app.questions();
+    if(catalog!==questions||questionCount!==questions.length){
+      const keys=JSON.stringify(questions.map(q=>[C.key(q),q.id]));
+      catalogHash=window.CLOUD_SYNC_PAYLOAD?.hash?.(keys)??keys;
+      catalog=questions;questionCount=questions.length;
+    }
+    return catalogHash;
+  }
+  function usableCheckpoint(){
+    const point=state?.checkpoint,age=Date.now()-point?.fullAt;
+    return validToken(point?.token)&&point.catalog===catalogId()&&age>=0&&age<12*3600000?point:null;
+  }
+  async function getRemote(valid=()=>true,incremental=false,progress={}){
     const rows=[],ids=new Set(),owner=user?.uid,ticket=epoch;let cursor=null;
     const isCurrent=()=>!!owner&&ticket===epoch&&owner===user?.uid&&valid();
-    const versions=incremental?knownVersions():null;
+    const point=incremental?usableCheckpoint():null,scope=catalogId();
+    const options={expectedUid:owner,localValue(id){
+      if(!isCurrent())throw deferred();
+      return observed[id]?.value;
+    },alreadyStored(id,rev){
+      if(!isCurrent())throw deferred();
+      return incremental&&alreadyStored(id,rev);
+    }};
     for(let page=0;page<1000;page++){
       if(!isCurrent())throw deferred();
-      const result=await transport.request({action:'pull',...(cursor?{cursor}:{})},{expectedUid:owner,knownVersions:versions});
+      const request={action:'pull',...(cursor?{cursor}:point?{since:point.token}:{})};
+      let result;
+      try{result=await transport.request(request,options);}
+      catch(error){
+        // A rolled-back v2 function rejects unknown fields before any read.
+        if(!isCurrent()||!request.since||error.message!=='同步请求无效')throw error;
+        result=await transport.request({action:'pull'},options);
+      }
+      if(result.delta&&(!request.since||result.nextCursor||!validToken(result.syncHead)))throw Error('云端增量版本无效');
+      // Do not commit this until every page is validated and saved locally.
+      if(page===0)progress.point=validToken(result.syncHead)
+        ?{token:result.syncHead,catalog:scope,fullAt:result.delta?point.fullAt:Date.now()}:null;
       if(!isCurrent())throw deferred();
       if(incremental&&!home)throw deferred();
       if(!Array.isArray(result.records)||result.records.length>100)throw Error('云端分页无效');
@@ -99,6 +159,7 @@
     if(owner&&owner!==next.uid){await transport.signOut();throw Error('此浏览器已有另一账号的学习记录。请使用独立浏览器资料登录另一账号，避免记录混在一起。');}
     cancelBootstrapRetry();if(!automatic)bootstrapAttempts=0;bootstrapInterrupted=false;
     const ticket=++epoch;busy=false;accountLoading=false;applying=false;user=next;preview=null;window.LOCAL_MODE?.emailConnected();lastError='';lastSync=0;
+    cancelSchedule();localDirty=false;retryAt=retryDelay=lastForeground=0;
     cacheWritePending=false;startHandoffWindow();
     try{
       const raw=localStorage.getItem(cacheKey());state=raw?C.restoreState(JSON.parse(raw),current()):{version:1,scopeVersion:2,approved:false,records:{},pending:{},conflicts:{}};if(state.scopeVersion!==2){if(state.approved)state.pending=C.capture(state.baseline||current(),current(),state.pending,state.records,uid);state.approved=false;}
@@ -110,8 +171,8 @@
     if(!state.approved){
       accountLoading=true;render();
       try{
-        const remote=await getRemote(()=>ticket===epoch&&user?.uid===next.uid);
-        previewLocal=current();preview=C.bootstrap(previewLocal,remote,state.pending);render();
+        const progress={},remote=await getRemote(()=>ticket===epoch&&user?.uid===next.uid,false,progress);
+        previewLocal=current();preview=C.bootstrap(previewLocal,remote,state.pending);preview.point=progress.point;render();
       }catch(error){
         if(ticket===epoch){lastError=errorText(error);bootstrapInterrupted=temporary(error);}
         throw error;
@@ -119,28 +180,67 @@
     }
     else{render();await sync();}
   }
-  async function sync(){
+  async function manualSync(){
     const ticket=epoch;
-    if(activeSync?.epoch===ticket){await activeSync.promise;if(ticket!==epoch)return;if(user&&state?.approved&&!lastError&&navigator.onLine!==false){capture();if(Object.keys(state.pending).some(id=>!state.conflicts[id]))return sync();}return;}
-    const promise=performSync();activeSync={epoch:ticket,promise};try{return await promise;}finally{if(activeSync?.promise===promise)activeSync=null;}
+    while(activeSync?.epoch===ticket)await activeSync.promise;
+    if(ticket!==epoch||!state?.approved)return;
+    state.checkpoint=null;
+    return sync();
   }
-  async function performSync(){
-    if(!user||!state?.approved||busy||navigator.onLine===false)return;
+  async function sync(idle=false){
+    const ticket=epoch;
+    if(activeSync?.epoch===ticket){
+      await activeSync.promise;
+      if(ticket===epoch&&!lastError&&(localDirty||hasPending()))return sync();
+      return;
+    }
+    const promise=performSync(idle);activeSync={epoch:ticket,promise};try{return await promise;}finally{if(activeSync?.promise===promise)activeSync=null;}
+  }
+  async function performSync(idle){
+    if(!user||!state?.approved||busy)return;
+    cancelSchedule();
     const ticket=epoch,owner=user.uid,valid=()=>ticket===epoch&&user?.uid===owner;
-    busy=true;lastError='';
+    busy=true;lastError='';retryAt=0;
     try{
+      if(!idle||localDirty){capture();localDirty=false;}
+      if(navigator.onLine===false)return;
       const started=Date.now();
+      let confirmed=false;
       for(let batch=0;batch<20;batch++){
-        capture();const operations=C.batch(Object.values(state.pending).filter(op=>!state.conflicts[C.recordId(op.key,op.field)]));
+        if(batch&&positions.size)break;
+        const operations=C.batch(Object.values(state.pending).filter(op=>!state.conflicts[C.recordId(op.key,op.field)]));
         if(!operations.length)break;
         const response=await transport.request({action:'push',operations},{expectedUid:owner});if(!valid())return;
         // A local edit may happen before the 250ms capture timer fires.
-        capture();const next=C.acknowledge(state.pending,state.records,state.conflicts,response.results);state={...state,...next};persist();
+        if(localDirty){
+          capture();
+          // The next batch can already send a priority edit. Keep progress deadlines.
+          if(!positions.size){
+            localDirty=false;
+            if(syncDue>Date.now())cancelSchedule();
+          }
+        }
+        if(!Array.isArray(response.results)||response.results.length!==operations.length||
+          response.results.some((r,i)=>r.id!==operations[i].id||r.record?.key!==operations[i].key||r.record?.field!==operations[i].field))
+          throw Error('云端确认不完整，本机变更仍保留');
+        const next=C.acknowledge(state.pending,state.records,state.conflicts,response.results);
+        // Only skip our own writes when there were no intervening remote writes.
+        const point=usableCheckpoint();
+        confirmed=!!point&&response.syncBase===point.token&&validToken(response.syncHead)&&response.results.every(r=>r.status==='accepted');
+        if(confirmed){
+          state.checkpoint={...point,token:response.syncHead};
+        }else if(!validToken(response.syncHead))state.checkpoint=null;
+        state={...state,...next};persist();
         if(Date.now()-started>10000)break;
       }
-      if(home){
+      if(home&&!document.hidden){
+        const wasIdle=lastHomeCheck>=handoffUntil;
         lastHomeCheck=Date.now();
-        const adapter=adapterEpoch,rows=await getRemote(valid,true);if(!valid()||!home||adapter!==adapterEpoch)return;
+        // The committing transaction already checked the same head. Avoid an
+        // immediate second request when it confirmed just our own edits.
+        const adapter=adapterEpoch,progress={point:state.checkpoint};
+        const rows=confirmed?[]:await getRemote(valid,true,progress);
+        if(!valid()||!home||adapter!==adapterEpoch)return;
         if(rows.length)capture();
         const download=[],nextRecords=rows.length?{...state.records}:state.records;
         for(const row of rows){const id=C.recordId(row.key,row.field),known=state.records[id];if(known&&row.rev<known.rev)continue;
@@ -148,12 +248,24 @@
           else if(!known||row.rev!==known.rev||!C.same(observed[id]?.value??null,row.value))download.push(row);nextRecords[id]=C.clone(row);
         }
         await safeApply(download);if(!valid())return;
+        idlePollMs=idle&&wasIdle&&!download.length?Math.min(maxPollMs,idlePollMs*2):initialPollMs;
         state.records=nextRecords;
-        if(rows.length||cacheWritePending)persist();
+        const moved=state.checkpoint?.token!==progress.point?.token||state.checkpoint?.catalog!==progress.point?.catalog||state.checkpoint?.fullAt!==progress.point?.fullAt;
+        state.checkpoint=progress.point;
+        if(rows.length||moved||cacheWritePending)persist();
         await settleTimingConflicts();if(!valid())return;if(state.policy==='account')await settleAccountConflicts();if(!valid())return;
       }
-      lastSync=Date.now();if(Object.keys(state.pending).some(id=>!state.conflicts[id]))schedule();
-    }catch(error){if(valid()&&error.code!=='HOME_SYNC_DEFERRED')lastError=errorText(error);}
+      lastSync=Date.now();retryDelay=0;
+      if(hasPending()&&!positions.size)schedule();
+    }catch(error){
+      if(valid()&&error.code!=='HOME_SYNC_DEFERRED'){
+        lastError=errorText(error);
+        if(temporary(error)){
+          retryDelay=Math.min(maxPollMs,retryDelay?retryDelay*2:6000);
+          retryAt=Date.now()+retryDelay;
+        }
+      }
+    }
     finally{if(valid()){busy=false;updateStatus();if(document.querySelector('#cloudAccountDialog[open]'))render(true);}}
   }
   async function preserveAccountCopy(){
@@ -182,17 +294,18 @@
   async function approve(){
     if(!preview||!home)return;const ticket=epoch,previousState=state,manual=!!document.querySelector('#cloudManualMode')?.checked;
     try{
-      if(!C.same(previewLocal,current())){const remote=await getRemote();if(ticket!==epoch||!home)throw deferred();previewLocal=current();preview=C.bootstrap(previewLocal,remote,state.pending);if(manual){render();message('本机记录已变化，已更新比较内容，请重新确认。');return;}}
+      if(!C.same(previewLocal,current())){const progress={},remote=await getRemote(()=>ticket===epoch,false,progress);if(ticket!==epoch||!home)throw deferred();previewLocal=current();preview=C.bootstrap(previewLocal,remote,state.pending);preview.point=progress.point;if(manual){render();message('本机记录已变化，已更新比较内容，请重新确认。');return;}}
       const decisions={};for(const issue of preview.conflicts){const value=manual?document.querySelector(`[data-cloud-choice="${issue.id}"]`)?.value:'remote';if(!['local','remote'].includes(value))throw Error('请为每条差异选择保留本机还是云端');decisions[issue.id]=value;}
       await preserveAccountCopy();const apply=[...preview.download],pending={};
       for(const seed of preview.upload)pending[C.recordId(seed.key,seed.field)]={...seed,id:uid()};
       for(const issue of preview.conflicts){const merged=!manual&&issue.local.field==='learningPlan'&&C.mergeLearningPlan(issue.local.value,issue.remote.value);if(merged){apply.push({...issue.remote,value:merged});if(!C.same(merged,issue.remote.value))pending[issue.id]={...issue.local,value:merged,baseRev:issue.remote.rev,id:uid()};continue;}if(decisions[issue.id]==='remote'){apply.push(issue.remote);if(!manual){const copy=activityCopy(issue,window.CLOUD_SYNC_PAYLOAD.fingerprint(issue.local.value).slice(0,32));if(copy){apply.push(copy);pending[C.recordId(copy.key,copy.field)]={key:copy.key,field:copy.field,value:copy.value,baseRev:0,id:'fork_'+copy.value.id};}}}else pending[issue.id]={...issue.local,baseRev:issue.remote.rev,id:uid()};}
-      state={version:1,scopeVersion:2,approved:true,policy:manual?'manual':'account',records:preview.records,pending,conflicts:{}};
+      state={version:1,scopeVersion:2,approved:true,policy:manual?'manual':'account',records:preview.records,pending,conflicts:{},checkpoint:preview.point};
       await safeApply(apply);if(ticket!==epoch)throw deferred();state.baseline=current();persist();localStorage.setItem(BINDING,user.uid);preview=null;observed=current();render();await sync();
     }catch(error){if(ticket===epoch){state=previousState;try{persist();}catch(_){}message(error.message);}}
   }
   async function logout(){
-    capture();epoch++;busy=false;accountLoading=false;cancelBootstrapRetry();bootstrapInterrupted=false;if(syncTimer)clearTimeout(syncTimer);syncTimer=null;
+    capture();epoch++;busy=false;accountLoading=false;cancelBootstrapRetry();bootstrapInterrupted=false;
+    cancelSchedule();localDirty=false;retryAt=retryDelay=0;
     await transport.signOut();user=null;state=null;preview=null;previewLocal=null;lastSync=0;lastError='';
     render();message('已退出登录。本机学习记录保留，同一账号再次登录后可继续同步。');updateStatus();
   }
@@ -282,7 +395,7 @@
       message('');const next=await transport.verifyCode(email,code);
       otpEmail='';await authenticate(next);
     }));
-    bind('approve',approve);bind('sync',sync);bind('undoCloud',()=>undoCloud());bind('undoAccount',()=>undoCloud(true));bind('logout',logout);
+    bind('approve',approve);bind('sync',manualSync);bind('undoCloud',()=>undoCloud());bind('undoAccount',()=>undoCloud(true));bind('logout',logout);
     bind('accountMode',async()=>{state.policy='account';persist();await sync();});
     dialog.querySelectorAll('[data-export-conflict]').forEach(button=>button.onclick=()=>downloadConflict(button.dataset.exportConflict));
     dialog.querySelectorAll('[data-fork]').forEach(button=>{button.onclick=async()=>{button.disabled=true;try{await keepBoth(button.dataset.fork);}catch(error){message(error.message);}finally{if(button.isConnected)button.disabled=false;}}});
@@ -303,18 +416,53 @@
       if(ticket===epoch){lastError=errorText(error);updateStatus();}
     }
   }
-  function foreground(){if(!CONFIG.enabled||!app||!home||document.hidden||navigator.onLine===false||Date.now()-lastForeground<1000)return;lastForeground=Date.now();startHandoffWindow();if(user){if(state?.approved)schedule(0);else retryBootstrap(true);return;}restoreBoundAccount();}
-  async function attach(adapter){adapterEpoch++;app=adapter;if(!CONFIG.enabled)return;let button=document.querySelector('#cloudAccountButton');if(!button){button=document.createElement('button');button.id='cloudAccountButton';button.className='btn small';button.onclick=()=>user?open():window.LOCAL_MODE?window.LOCAL_MODE.open():open();const host=document.createElement('div');host.className='cloud-account-strip';host.append(button);document.querySelector('.topbar')?.append(host);}for(const name of ['pointerenter','focus','touchstart'])button.addEventListener?.(name,()=>{connect().catch(()=>{});},{once:true,passive:true});window.LOCAL_MODE?.mount();updateStatus();if(user&&state){if(state.approved)schedule(0);return;}await restoreBoundAccount();}
+  function foreground(reconnected=false){
+    if(!CONFIG.enabled||!app||document.hidden||navigator.onLine===false)return;
+    const now=Date.now();
+    if(!reconnected&&now-lastForeground<1000&&!localDirty&&!hasPending())return;
+    lastForeground=now;
+    if(reconnected)retryAt=0;
+    if(!home){
+      if(localDirty||hasPending())schedule(0);
+      return;
+    }
+    startHandoffWindow();
+    if(user){if(state?.approved)schedule(0);else retryBootstrap(true);return;}
+    restoreBoundAccount();
+  }
+  function flushBackground(){
+    // app.js saves the current question in its own visibilitychange/pagehide handler.
+    // Include that last save, but do not rely on the browser keeping a request alive.
+    const ticket=epoch;
+    Promise.resolve().then(()=>{
+      if(ticket!==epoch||!state?.approved||(!localDirty&&!hasPending()))return;
+      if(retryAt>Date.now()){
+        // Persist the last edit even when a retry is not due. Resume on foreground.
+        cancelSchedule();
+        if(localDirty)try{capture();localDirty=false;}catch(error){lastError=errorText(error);updateStatus();}
+        return;
+      }
+      if(!busy||localDirty)sync();
+    });
+  }
+  async function attach(adapter){adapterEpoch++;catalog=null;app=adapter;if(!CONFIG.enabled)return;let button=document.querySelector('#cloudAccountButton');if(!button){button=document.createElement('button');button.id='cloudAccountButton';button.className='btn small';button.onclick=()=>user?open():window.LOCAL_MODE?window.LOCAL_MODE.open():open();const host=document.createElement('div');host.className='cloud-account-strip';host.append(button);document.querySelector('.topbar')?.append(host);}for(const name of ['pointerenter','focus','touchstart'])button.addEventListener?.(name,()=>{connect().catch(()=>{});},{once:true,passive:true});window.LOCAL_MODE?.mount();updateStatus();if(user&&state){if(state.approved)schedule(0);return;}await restoreBoundAccount();}
   function bulkWarning(){return CONFIG.enabled&&(user||localStorage.getItem(BINDING))?'账号同步已关联：导入、撤销或清空产生的学习记录、成绩统计、收藏和考试／背诵进度变更，会同步到同一账号的其他设备；暂时退出后，下次登录仍会识别变更。请先导出完整备份。':'';}
   async function feedbackUser(){return (await connect()).currentUser();}
   async function feedbackRequest(data,uid){const t=await connect(),active=await t.currentUser();if(!active?.email||active.uid!==uid)throw Error('请先登录当前邮箱后再操作反馈');const result=await t.request(data,{expectedUid:uid});if((await t.currentUser())?.uid!==uid)throw Error('账号已变化，请重新打开反馈中心');return result;}
-  window.CLOUD_SYNC={feedbackUser,feedbackRequest,attach,changed,onView,open,sync,status,bulkWarning,logout,keepBoth,undoCloud,downloadConflict,connected:()=>!!(user&&state?.approved),recoveryKey:()=>user?cacheKey():null,sessionToken:()=>user?epoch+':'+adapterEpoch+':'+user.uid:null};
+  window.CLOUD_SYNC={feedbackUser,feedbackRequest,attach,changed,onView,open,sync:manualSync,status,bulkWarning,logout,keepBoth,undoCloud,downloadConflict,connected:()=>!!(user&&state?.approved),recoveryKey:()=>user?cacheKey():null,sessionToken:()=>user?epoch+':'+adapterEpoch+':'+user.uid:null};
   setInterval(()=>{
-    if(!home||document.hidden||navigator.onLine===false||!user||!state?.approved||busy)return;
-    const now=Date.now(),checkingHandoff=now<handoffUntil&&!lastError;
-    if(!checkingHandoff&&now-lastHomeCheck<idlePollMs)return;
-    lastHomeCheck=now;
-    sync();
+    if(document.hidden||navigator.onLine===false||!user||!state?.approved||busy)return;
+    const now=Date.now();
+    if(lastError){
+      if(retryAt&&now>=retryAt&&(home||localDirty||hasPending()))sync();
+      return;
+    }
+    if(!home||now>=handoffUntil&&now-lastHomeCheck<idlePollMs)return;
+    sync(true);
   },handoffPollMs);
-  window.addEventListener('online',foreground);window.addEventListener('focus',foreground);window.addEventListener('pageshow',foreground);window.addEventListener('pagehide',()=>{try{capture();}catch(_){}});document.addEventListener('visibilitychange',()=>{if(document.hidden)try{capture();}catch(_){}else foreground();});
+  window.addEventListener('online',()=>foreground(true));
+  window.addEventListener('focus',()=>foreground());
+  window.addEventListener('pageshow',()=>foreground());
+  window.addEventListener('pagehide',flushBackground);
+  document.addEventListener('visibilitychange',()=>document.hidden?flushBackground():foreground());
 })();

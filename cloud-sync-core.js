@@ -108,6 +108,10 @@
   function bootstrap(local,remote,pending={}){const rows={},conflicts=[],upload=[],download=[];for(const row of remote){validateRecord(row);const id=recordId(row.key,row.field);if(rows[id])throw Error('云端重复记录');rows[id]=clone(row);}for(const [id,item] of Object.entries(local)){const old=rows[id];if(old){if(!same(item.value,old.value)){const empty=emptyValue(item);if(empty)download.push(old);else conflicts.push({id,local:clone(item),remote:old});}}else if(!emptyValue(item))upload.push({...clone(item),baseRev:0});}for(const [id,row] of Object.entries(rows))if(!local[id])download.push(row);for(const [id,op] of Object.entries(pending)){const item=local[id]||op,row=rows[id];if(row&&!same(item.value,row.value)){const old=conflicts.findIndex(x=>x.id===id);if(old>=0)conflicts.splice(old,1);for(let i=download.length-1;i>=0;i--)if(recordId(download[i].key,download[i].field)===id)download.splice(i,1);conflicts.push({id,local:clone(item),remote:row});}else if(!row&&!upload.some(x=>recordId(x.key,x.field)===id))upload.push({...clone(item),baseRev:0});}return {records:rows,conflicts,upload,download};}
   function capture(snapshot,current,pending,records,idFactory,cache){
     const next={...pending};
+    // A known remote revision may be the other side of an unresolved conflict.
+    // Keep the original base across local edits and restarts until an accepted
+    // acknowledgement or explicit resolution advances the pending operation.
+    const baseRevision=(id,prior)=>pending[id]?.baseRev??(prior?(records[id]?.rev||0):0);
     for(const [id,item] of Object.entries(current)){
       const prior=snapshot[id];
       if(prior&&(prior.hash?prior.hash===rowHash(item,cache):same(prior.value,item.value))){
@@ -116,9 +120,13 @@
         continue;
       }
       if(!prior&&emptyValue(item))continue;
-      validateValue(item.field,item.value);next[id]={...clone(item),baseRev:prior?(records[id]?.rev||0):0,id:idFactory()};
+      validateValue(item.field,item.value);next[id]={...clone(item),baseRev:baseRevision(id,prior),id:idFactory()};
     }
-    for(const [id,item] of Object.entries(snapshot)){if(current[id]||QUESTION_FIELDS.includes(item.field)&&!current[recordId(item.key,'favorite')])continue;if(!item.hash&&emptyValue(item))continue;next[id]={key:item.key,field:item.field,value:null,baseRev:records[id]?.rev||0,id:idFactory()};}
+    for(const [id,item] of Object.entries(snapshot)){
+      if(current[id]||QUESTION_FIELDS.includes(item.field)&&!current[recordId(item.key,'favorite')])continue;
+      if(!item.hash&&emptyValue(item))continue;
+      next[id]={key:item.key,field:item.field,value:null,baseRev:baseRevision(id,item),id:idFactory()};
+    }
     return next;
   }
   function acknowledge(pending,records,conflicts,results){const next={...pending},known={...records},issues={...conflicts};for(const result of results){const row=result.record;if(!row)throw Error('云端记录缺失，已保留本机变更');validateRecord(row);const id=recordId(row.key,row.field);if(!['accepted','conflict'].includes(result.status))throw Error('同步回复无效');if(!known[id]||row.rev>=known[id].rev)known[id]=clone(row);if(next[id]?.id!==result.id){if(next[id]&&result.status==='accepted'&&next[id].baseRev===(records[id]?.rev||0)&&row.rev>=next[id].baseRev)next[id]={...next[id],baseRev:row.rev};continue;}if(result.status==='accepted'){delete next[id];delete issues[id];}else issues[id]={local:clone(next[id]),remote:clone(row),...(result.reason?{reason:String(result.reason).slice(0,200)}:{})};}return {pending:next,records:known,conflicts:issues};}
